@@ -1,0 +1,188 @@
+/**
+ * 아리랑 공용 타입 — 화면(시호) ↔ 백엔드·에이전트(태해) 계약
+ *
+ * - 시트 구조는 docs/data-schema.md v0.3 기준
+ * - 이 파일을 바꿀 때는 상대에게 먼저 알리고 PR 설명에 변경 내용을 적는다 (CLAUDE.md 7장)
+ * - 날짜는 모두 "YYYY-MM-DD", 시각은 "HH:mm", 생성시각은 ISO 문자열
+ */
+
+/* ------------------------------------------------------------------ 공통 열거값 */
+
+export const PERMISSIONS = ["임원", "부원"] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+/** 연결된 시트 `관련` 값 = 알림함 `관련` 값 */
+export const CATEGORIES = ["찬양", "아침묵상", "동방"] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+/** 연결된 시트 `종류` → 어떤 파서로 읽을지 */
+export const SHEET_KINDS = ["배치표", "타임테이블"] as const;
+export type SheetKind = (typeof SHEET_KINDS)[number];
+
+export const DOC_KINDS = ["서류", "시트", "공지"] as const;
+export type DocKind = (typeof DOC_KINDS)[number];
+
+export const WEEKDAYS = ["월", "화", "수", "목", "금"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
+/** "2026-12-08" */
+export type DateString = string;
+/** "15:30" */
+export type TimeString = string;
+
+/* --------------------------------------------------------- 아리랑 시스템 시트 */
+
+/** 탭 `부원` */
+export interface Member {
+  id: string; // "m01"
+  name: string; // 시트 셀에 적히는 이름과 동일
+  permission: Permission;
+  position: string | null; // "대표" | "총무" | … | null
+}
+
+/** 탭 `연결된 시트` */
+export interface LinkedSheet {
+  name: string; // "찬양팀 섬김" — 화면 탭 이름
+  kind: SheetKind;
+  sheetId: string;
+  category: Category;
+}
+
+/** 탭 `문서함` */
+export interface ClubDoc {
+  title: string;
+  url: string;
+  kind: DocKind;
+  description: string;
+}
+
+/** 탭 `알림함` */
+export interface Notification {
+  id: string;
+  to: string; // 받는 사람 이름 (Member.name)
+  content: string; // AI가 작성한 알림 문구
+  category: Category;
+  date: DateString; // 담당 날짜
+  createdAt: string; // ISO
+  read: boolean;
+}
+
+/** 탭 `설정` */
+export interface ClubSettings {
+  clubName: string; // "빛소리"
+  currentWeek: string; // "12월 1주차" = 동방 타임테이블 현재 탭 이름
+  worshipDay: Weekday; // "화"
+  /** "이번 주" 계산 기준일. 없으면 오늘 날짜 */
+  demoDate: DateString | null;
+}
+
+/* ------------------------------------------- 배치표형 시트 (찬양 / 아침묵상) */
+
+/** 탭 `신청`의 한 줄. available[i]는 dates[i]에 대응 */
+export interface DutyApplication {
+  role: string; // "싱어"
+  name: string;
+  available: boolean[];
+}
+
+/** 탭 `배치표`의 한 자리(행). assignees[i]는 dates[i]에 대응, null = 미배치 */
+export interface DutySlot {
+  role: string; // "싱어"
+  seq: number | null; // 싱어 1/2/3, 기도 1/2 … 단일 자리는 null
+  assignees: (string | null)[];
+}
+
+export interface DutyBoard {
+  sheet: LinkedSheet;
+  dates: DateString[];
+  slots: DutySlot[];
+  applications: DutyApplication[];
+  /** 배치 횟수 (배치표 하단 표, 시트 수식 값 그대로) */
+  counts: Record<string, number>;
+}
+
+/* ------------------------------------------------ 타임테이블형 시트 (동방) */
+
+export interface RoomWeek {
+  sheet: LinkedSheet;
+  label: string; // 탭 이름 "12월 1주차"
+  days: Weekday[]; // 월~금
+  times: TimeString[]; // "09:00" ~ "20:00" (30분 단위)
+  /** cells[timeIndex][dayIndex] = 예약자 이름 | null */
+  cells: (string | null)[][];
+}
+
+/* ------------------------------------------------------------ 화면용 응답 */
+
+/** GET /api/sheets — 화면이 5초마다 polling 하는 전체 스냅샷 */
+export interface ClubSnapshot {
+  settings: ClubSettings;
+  members: Member[];
+  boards: DutyBoard[]; // 찬양, 아침묵상
+  room: RoomWeek | null; // 현재 주차
+  docs: ClubDoc[];
+  notifications: Notification[];
+  fetchedAt: string; // ISO
+}
+
+/** 시연용 로그인: 부원 탭에서 한 명을 골라 들어감 (localStorage 보관) */
+export interface DemoSession {
+  memberId: string;
+  name: string;
+  permission: Permission;
+}
+
+/* -------------------------------------------------- 에이전트 실행 결과 */
+
+/** 시트에서 바뀐 칸 — 화면이 해당 칸을 잠깐 강조 표시하는 데 사용 */
+export interface ChangedCell {
+  category: Category;
+  date?: DateString; // 배치표
+  role?: string; // 배치표
+  seq?: number | null; // 배치표
+  day?: Weekday; // 타임테이블
+  time?: TimeString; // 타임테이블
+  before: string | null;
+  after: string | null;
+}
+
+export type AgentActionType =
+  | "assign" // ④ 배치 변경 / 자동 배치
+  | "notify" // ③ 알림 생성
+  | "reserve" // ② 동방 예약
+  | "findDoc" // ⑥ 문서 조회
+  | "closeRound" // ⑤ 회차 마감
+  | "transferRole"; // ⑦ 임원 교체
+
+/**
+ * 에이전트 도구 1회 실행 결과.
+ * 도구의 반환값(tool result)을 이 형태로 맞추면 화면이 채팅 안에 결과 카드를 그리고 패널을 강조한다.
+ */
+export interface AgentAction {
+  type: AgentActionType;
+  ok: boolean;
+  summary: string; // "12/8 찬양 싱어: 한별빛 → 오은솔"
+  changedCells: ChangedCell[];
+  notifications: Notification[]; // 이번 실행으로 생성된 알림
+  /** 실패·거절 사유 (예: 예약 충돌) */
+  reason?: string;
+  /** 대안 제안 (예: 빈 시간대 "14:00~15:00") */
+  suggestions?: string[];
+  /** 문서 조회 결과 */
+  docs?: ClubDoc[];
+}
+
+/* ------------------------------------------------------------ API 요청 */
+
+/** POST /api/chat 요청 본문의 추가 필드 (messages는 AI SDK 형식) */
+export interface ChatRequestExtra {
+  actor: DemoSession; // 누가 요청했는지 (권한 확인·예약자 이름에 사용)
+}
+
+/** POST /api/reservations — 채팅 없이 화면에서 직접 예약할 때 (P1) */
+export interface ReservationRequest {
+  day: Weekday;
+  start: TimeString; // "15:00"
+  end: TimeString; // "16:00" (end 칸은 포함하지 않음)
+  name: string;
+}
