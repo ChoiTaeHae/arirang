@@ -1,9 +1,11 @@
 /**
- * 시연용 가짜 스냅샷 — seed/*.xlsx 내용을 그대로 옮긴 것 (이름은 모두 가상)
+ * 시연용 가짜 스냅샷 — seed/*.xlsx (data-schema v0.4) 내용을 그대로 옮긴 것 (이름은 모두 가상)
  *
- * - GET /api/sheets 가 생기기 전까지 화면이 이 값을 씀 (lib/snapshot.ts 의 getClubSnapshot)
+ * - NEXT_PUBLIC_USE_MOCK=1 이면 화면이 이 값을 씀 (lib/snapshot.ts 의 getClubSnapshot)
+ * - GET /api/sheets 결과의 "정답 예시" — npm run compare-snapshot 으로 진짜 시트와 비교
  * - seed 엑셀을 고치면 이 파일도 같이 고칠 것
- * - 배치 횟수(counts)는 시트의 COUNTIF 수식 결과를 손으로 계산해 넣음
+ * - 찬양 배치 횟수(counts)는 시트의 COUNTIF 수식 결과를 손으로 계산해 넣음
+ * - 아침묵상 counts 는 목록에 적힌 횟수 (read.ts 가 코드로 세는 것과 같은 규칙)
  */
 import type {
   ClubSnapshot,
@@ -40,18 +42,21 @@ const members: Member[] = [
 const praiseSheet: LinkedSheet = {
   name: "찬양팀 섬김",
   kind: "배치표",
+  mode: "대표 선택",
   sheetId: "",
   category: "찬양",
 };
 const morningSheet: LinkedSheet = {
   name: "아침묵상 섬김",
-  kind: "배치표",
+  kind: "날짜목록",
+  mode: "당사자 교환",
   sheetId: "",
   category: "아침묵상",
 };
 const roomSheet: LinkedSheet = {
   name: "동방 타임테이블",
   kind: "타임테이블",
+  mode: "빈칸 예약",
   sheetId: "",
   category: "동방",
 };
@@ -114,37 +119,57 @@ const praiseBoard: DutyBoard = {
 
 /* ---------------------------------------------- 2_아침묵상_섬김.xlsx */
 
+/** 날짜목록형: [날짜, 담당자] — 시트 위에서부터 (11/2~12/17, 월~목) */
+const MORNING_LIST: [string, string][] = [
+  ["2026-11-02", "최라온"],
+  ["2026-11-03", "이나래"],
+  ["2026-11-04", "강바다"],
+  ["2026-11-05", "권한결"],
+  ["2026-11-09", "임해솔"],
+  ["2026-11-10", "한별빛"],
+  ["2026-11-11", "오은솔"],
+  ["2026-11-12", "서도담"],
+  ["2026-11-16", "윤아라"],
+  ["2026-11-17", "신미르"],
+  ["2026-11-18", "최라온"],
+  ["2026-11-19", "이나래"],
+  ["2026-11-23", "강바다"],
+  ["2026-11-24", "권한결"],
+  ["2026-11-25", "임해솔"],
+  ["2026-11-26", "한별빛"],
+  ["2026-12-01", "오은솔"],
+  ["2026-12-02", "서도담"],
+  ["2026-12-03", "윤아라"],
+  ["2026-12-07", "신미르"],
+  ["2026-12-08", "서도담"],
+  ["2026-12-09", "최라온"],
+  ["2026-12-10", "강바다"],
+  ["2026-12-14", "권한결"],
+  ["2026-12-15", "이나래"],
+  ["2026-12-16", "임해솔"],
+  ["2026-12-17", "한별빛"],
+];
+
 const morningBoard: DutyBoard = {
   sheet: morningSheet,
-  dates: ["2026-12-01", "2026-12-03", "2026-12-08", "2026-12-10"],
-  slots: [
-    { role: "묵상 인도", seq: null, assignees: ["최라온", "이나래", "서도담", null] },
-    { role: "기도", seq: 1, assignees: ["강바다", "권한결", "강바다", null] },
-    { role: "기도", seq: 2, assignees: ["임해솔", "한별빛", "권한결", null] },
-  ],
-  applications: [
-    { role: "묵상 인도", name: "최라온", available: [T, T, F, T] },
-    { role: "묵상 인도", name: "이나래", available: [F, T, T, T] },
-    { role: "묵상 인도", name: "서도담", available: [T, F, T, F] },
-    { role: "기도", name: "강바다", available: [T, T, T, F] },
-    { role: "기도", name: "권한결", available: [T, T, T, T] },
-    { role: "기도", name: "임해솔", available: [T, F, T, T] },
-    { role: "기도", name: "한별빛", available: [F, T, F, T] },
-    { role: "기도", name: "오은솔", available: [T, T, F, T] },
-  ],
+  dates: MORNING_LIST.map(([date]) => date),
+  slots: [{ role: "담당", seq: null, assignees: MORNING_LIST.map(([, name]) => name) }],
+  applications: [],
   counts: {
-    강바다: 2,
-    권한결: 2,
-    서도담: 1,
-    오은솔: 0,
-    이나래: 1,
-    임해솔: 1,
-    최라온: 1,
-    한별빛: 1,
+    최라온: 3,
+    이나래: 3,
+    강바다: 3,
+    권한결: 3,
+    임해솔: 3,
+    한별빛: 3,
+    오은솔: 2,
+    서도담: 3,
+    윤아라: 2,
+    신미르: 2,
   },
 };
 
-/* --------------------------------- 3_동방_타임테이블.xlsx · 12월 2주차(현재) */
+/* ------------------------------- 3_동방_타임테이블.xlsx · 시트1 (G1 = 12월 2주차) */
 
 const ROOM_DAYS: Weekday[] = ["월", "화", "수", "목", "금"];
 
@@ -156,7 +181,7 @@ const ROOM_TIMES: TimeString[] = Array.from({ length: 23 }, (_, i) => {
   return `${h}:${m}`;
 });
 
-/** 시트에 적힌 칸만: [요일, 시각, 이름] */
+/** 시트에 적힌 칸만: [요일, 시각, 이름 또는 행사명] */
 const ROOM_FILLED: [Weekday, TimeString, string][] = [
   ["수", "10:00", "이나래"],
   ["월", "12:00", "김가람"],
@@ -168,6 +193,8 @@ const ROOM_FILLED: [Weekday, TimeString, string][] = [
   ["화", "18:00", "박다솜"],
   ["화", "18:30", "박다솜"],
   ["화", "19:00", "박다솜"],
+  ["수", "18:00", "기도회"],
+  ["수", "18:30", "기도회"],
 ];
 
 const roomWeek: RoomWeek = {
@@ -232,7 +259,7 @@ export const mockSnapshot: ClubSnapshot = {
     {
       id: "mock-n-seodoam-2026-12-08",
       to: "서도담",
-      content: "서도담님, 12/8(화) 아침묵상 인도와 찬양 싱어 2를 맡아 주세요.",
+      content: "서도담님, 12/8(화) 아침묵상과 찬양 싱어 2를 맡아 주세요.",
       category: "아침묵상",
       date: "2026-12-08",
       createdAt: "2026-12-05T20:00:00+09:00",
