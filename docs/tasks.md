@@ -30,11 +30,17 @@
 ### 11/30(월) — P0: 진짜 시트로 찬양 흐름 끝까지
 
 **태해**
-- [ ] **T2. 시트 쓰기 + 규칙 도구** (`lib/sheets/write.ts`, `lib/agent/tools/`)
+- [x] **T2. 시트 쓰기 + 규칙 도구** (`lib/sheets/write.ts`, `lib/agent/tools/`)
   - `write.ts`: 칸 하나 값 쓰기(서식 건드리지 않음 = `values.update`만), 알림함 줄 추가.
   - 도구: `getDuties`(날짜별 담당자), `findMember`, `listCandidates`(빠진 자리 후보 목록, 3.3), `assignDuty`(대표가 고른 사람으로 칸 변경), `createNotifications`(같은 사람 같은 날은 1건, 3.4), `requestApplications`(신청 받기 알림).
   - 시트 읽기는 `lib/sheets/read.ts`의 `readClubSnapshot()` 결과(`ClubSnapshot`)를 쓰기. 셀을 직접 파싱하지 않으면 S2에서 형식이 바뀌어도 영향 없음.
   - 완료 기준: LLM 없이 함수만 불러도 "12/8 찬양 싱어 1 한별빛 빠짐 → 후보 [오은솔 0회, 장하늘 1회]"가 나옴.
+  - 결과 (11/30): `npm run check:tools` 15개 통과(가짜 데이터). 진짜 v0.4 시트에서 칸 위치 확인(찬양 12/8 싱어 1·2, 아침묵상 12/8·12/10·12/14 — 쓰기 없이).
+    - `listCandidates` → `{ ok, target, candidates: [{ name, count }], steps }`, 카드 문구는 `candidateCard()` (추천 문구 없음)
+    - `assignDuty(snapshot, actor, …)` → `AgentAction`(아직 안 씀, 대표·임원만). 실제 기록은 확인 후 `executeAction` / 알림만은 `sendNotifications`
+    - 배치 알림은 `assignmentNotifications(snapshot, date)`
+    - 시트 이름으로 분기하지 않음: 스냅샷의 `boards`/`room`, 신청 탭 유무, 머리글('역할 | 순번') 유무로 동작. `write.ts`는 날짜 머리글 `12/8 (화)`(월·일 비교)와 날짜목록형 둘 다 찾음
+    - 화면 쪽 부탁: `Notification`에 `requestId` 필드가 생기면 `appendNotifications`에 `요청id` 열 연결 (지금은 빈칸으로 씀)
 - [ ] **T3. `POST /api/chat`** (3.2)
   - 완료 기준: 4장 시나리오 ①②③이 진짜 시트로 됨.
 
