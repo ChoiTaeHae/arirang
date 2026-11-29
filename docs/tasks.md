@@ -13,7 +13,8 @@
 | 시트 패널 (찬양·아침묵상·동방) | 완료 | `lib/mock/snapshot.ts` | `lib/snapshot.ts`의 `getClubSnapshot()` |
 | 채팅 + 확인 카드 + 바뀐 칸 강조 | 완료 | `lib/mock/chat.ts` | `components/club/use-agent-chat.ts` |
 | 계정 선택, 알림함 | 완료 | 위 두 곳 | 위 두 곳 |
-| 백엔드 `/api/sheets`, `/api/chat` | **아직 없음** | — | — |
+| `/api/sheets` | **시호 작업 중** (T1) | — | — |
+| `/api/chat` | **태해 작업 중** (T2·T3) | — | — |
 
 **마감**: 11/30(월) 저녁에 진짜 시트로 P0 시나리오(4장)가 처음부터 끝까지 돼야 해요. 안 되면 P1을 포기하고 P0에 집중해요(CLAUDE.md 4장).
 
@@ -21,12 +22,10 @@
 
 ### 태해 (에이전트 · 백엔드)
 
-- [ ] **T1. `GET /api/sheets?clubId=…`** — 11/30 오전
-  - 시스템 시트(`SPREADSHEET_ID`)의 부원·연결된 시트·문서함·알림함·설정 탭과, 연결된 시트 3개를 읽어 `ClubSnapshot`(lib/types.ts)으로 돌려주기.
-  - 완료 기준: `lib/snapshot.ts` 주석의 fetch 코드로 바꿨을 때 지금 화면과 똑같이 나옴. 시트에서 이름 하나를 고치면 5초 안에 화면에 반영됨.
-  - 주의: 화면이 5초마다 부르므로 한 번에 `spreadsheets.values.batchGet`으로 묶어 읽기(구글 API 분당 한도). 응답은 `cache: "no-store"`.
+- ~~T1. `GET /api/sheets`~~ → **11/29 시호가 맡기로 함** (아래 시호 T1)
 - [ ] **T2. 규칙 기반 도구 함수** (`lib/agent/tools/`) — 11/30 오후
   - `getDuties`, `findMember`, `findReplacement`(대신할 사람 후보 순위), `reassignDuty`, `createNotifications` 먼저. 순위 규칙은 4장 시나리오 기준.
+  - 시트 **읽기**는 시호의 `lib/sheets/read.ts`를 가져다 쓰기(11/29 밤에 올라옴). **쓰기**(`lib/sheets/write.ts`: 배치표 칸·동방 칸 기록, 알림함 줄 추가)는 태해.
   - 완료 기준: LLM 없이 함수만 불러도 "12/8 찬양 싱어 1 한별빛 빠짐 → 후보 1순위 오은솔(0회), 2순위 장하늘(1회)"이 나옴.
 - [ ] **T3. `POST /api/chat`** — 11/30 저녁
   - AI SDK `streamText` + 도구. **시트를 바꾸는 도구는 바로 실행하지 않고 제안 먼저**(3.2 참고).
@@ -41,8 +40,13 @@
 
 - [x] 시트 패널, 채팅·확인 카드, 바뀐 칸 강조
 - [x] 계정 선택 + 알림함 (PR #8)
-- [ ] **S1. 진짜 데이터 연결** — T1·T3가 올라오는 대로
-  - `getClubSnapshot()`을 fetch로 교체 / `use-agent-chat.ts`를 `useChat`으로 교체(3.2의 도구 part를 확인 카드로 변환).
+- [ ] **T1. `GET /api/sheets?clubId=…`** (태해 → 시호) — 11/29 밤
+  - 시스템 시트(`SPREADSHEET_ID`)의 부원·연결된 시트·문서함·알림함·설정 탭과, 연결된 시트 3개를 읽어 `ClubSnapshot`(lib/types.ts)으로 돌려주기.
+  - 파일: `lib/sheets/client.ts`(서비스 계정 인증), `lib/sheets/read.ts`(탭별 읽기·파싱 — 태해의 도구도 이걸 씀), `app/api/sheets/route.ts`.
+  - 완료 기준: 진짜 시트로 읽은 결과가 `lib/mock/snapshot.ts`와 같음(비교 스크립트로 확인). 화면을 fetch로 바꿨을 때 지금과 똑같이 나오고, 시트에서 이름 하나를 고치면 5초 안에 반영됨.
+  - 주의: 화면이 5초마다 부르므로 파일마다 `spreadsheets.values.batchGet` 한 번으로 묶어 읽고, 서버에 몇 초짜리 메모리 캐시를 둬서 여러 화면이 동시에 불러도 구글 API 한도(분당 읽기 요청 수)를 넘지 않게. 응답은 `cache: "no-store"`.
+- [ ] **S1. 진짜 데이터 연결** — 시트는 T1과 함께, 채팅은 T3가 올라오는 대로
+  - `getClubSnapshot()`을 fetch로 교체(T1과 같이), `NEXT_PUBLIC_USE_MOCK=1`이면 가짜 데이터로 돌아가게 남겨 두기(시연 예비) / T3가 오면 `use-agent-chat.ts`를 `useChat`으로 교체(3.2의 도구 part를 확인 카드로 변환).
 - [ ] **S2. 첫 화면**(이번 주 일정표, 최근 알림, 내 동아리) — 12/1
 - [ ] **S3. P1 화면**: 동방 예약 거절·대안 카드, 문서함 — 12/1, P0가 다 된 경우만
 - [ ] **S4. 시연 영상** — 12/2 기능 동결 후
@@ -58,6 +62,8 @@
 공용 타입은 전부 `lib/types.ts`에 있어요. 바꿀 때는 상대에게 먼저 알리고 PR 설명에 적기.
 
 ### 3.1 `GET /api/sheets?clubId=bitsori` → `ClubSnapshot`
+
+- 만드는 사람: 시호. 시트 읽기 함수(`lib/sheets/read.ts`)는 태해의 도구도 같이 씀. 쓰기 함수는 태해(`lib/sheets/write.ts`).
 
 - 화면은 `ClubSnapshot`을 그대로 씀. 가짜 데이터 `lib/mock/snapshot.ts`가 **정답 예시**예요. 같은 모양으로 돌려주면 화면은 손댈 곳이 없어요.
 - "오늘"은 항상 `settings.demoDate`(2026-12-08) 기준. 서버에서 현재 날짜를 쓰지 않기.
