@@ -1,7 +1,7 @@
 /**
  * 아리랑 공용 타입 — 화면(시호) ↔ 백엔드·에이전트(태해) 계약
  *
- * - 시트 구조는 docs/data-schema.md v0.3 기준
+ * - 시트 구조는 docs/data-schema.md v0.4 기준
  * - 이 파일을 바꿀 때는 상대에게 먼저 알리고 PR 설명에 변경 내용을 적는다 (CLAUDE.md 7장)
  * - 날짜는 모두 "YYYY-MM-DD", 시각은 "HH:mm", 생성시각은 ISO 문자열
  */
@@ -16,8 +16,12 @@ export const CATEGORIES = ["찬양", "아침묵상", "동방"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 /** 연결된 시트 `종류` → 어떤 파서로 읽을지 */
-export const SHEET_KINDS = ["배치표", "타임테이블"] as const;
+export const SHEET_KINDS = ["배치표", "날짜목록", "타임테이블"] as const;
 export type SheetKind = (typeof SHEET_KINDS)[number];
+
+/** 연결된 시트 `변경 방식` → 어떤 규칙으로 고칠지 (보통 배치표=대표 선택, 날짜목록=당사자 교환, 타임테이블=빈칸 예약) */
+export const CHANGE_MODES = ["대표 선택", "당사자 교환", "빈칸 예약"] as const;
+export type ChangeMode = (typeof CHANGE_MODES)[number];
 
 export const DOC_KINDS = ["서류", "시트", "공지"] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
@@ -44,6 +48,7 @@ export interface Member {
 export interface LinkedSheet {
   name: string; // "찬양팀 섬김" — 화면 탭 이름
   kind: SheetKind;
+  mode: ChangeMode; // 변경 방식
   sheetId: string;
   category: Category;
 }
@@ -70,13 +75,14 @@ export interface Notification {
 /** 탭 `설정` */
 export interface ClubSettings {
   clubName: string; // "빛소리"
-  currentWeek: string; // "12월 1주차" = 동방 타임테이블 현재 탭 이름
+  /** "12월 2주차" — v0.4부터 설정 탭이 아니라 동방 타임테이블 G1에서 채움 (= RoomWeek.label). 없으면 "" */
+  currentWeek: string;
   worshipDay: Weekday; // "화"
   /** "이번 주" 계산 기준일. 없으면 오늘 날짜 */
   demoDate: DateString | null;
 }
 
-/* ------------------------------------------- 배치표형 시트 (찬양 / 아침묵상) */
+/* ----------------------------- 배치표형(찬양) · 날짜목록형(아침묵상) 시트 */
 
 /** 탭 `신청`의 한 줄. available[i]는 dates[i]에 대응 */
 export interface DutyApplication {
@@ -92,6 +98,11 @@ export interface DutySlot {
   assignees: (string | null)[];
 }
 
+/**
+ * 배치표형과 날짜목록형을 같은 모양으로 표현한다 (sheet.kind 로 구분).
+ * 날짜목록형: slots = [{ role: "담당", seq: null }], dates = 목록의 날짜 전부, applications = [],
+ *            counts = 목록에 적힌 사람별 횟수(코드가 계산)
+ */
 export interface DutyBoard {
   sheet: LinkedSheet;
   dates: DateString[];
@@ -105,10 +116,10 @@ export interface DutyBoard {
 
 export interface RoomWeek {
   sheet: LinkedSheet;
-  label: string; // 탭 이름 "12월 1주차"
+  label: string; // G1 주차 라벨 "12월 2주차"
   days: Weekday[]; // 월~금
   times: TimeString[]; // "09:00" ~ "20:00" (30분 단위)
-  /** cells[timeIndex][dayIndex] = 예약자 이름 | null */
+  /** cells[timeIndex][dayIndex] = 예약자 이름 또는 행사명("기도회") | null */
   cells: (string | null)[][];
 }
 
@@ -118,8 +129,8 @@ export interface RoomWeek {
 export interface ClubSnapshot {
   settings: ClubSettings;
   members: Member[];
-  boards: DutyBoard[]; // 찬양, 아침묵상
-  room: RoomWeek | null; // 현재 주차
+  boards: DutyBoard[]; // 배치표·날짜목록 시트 (연결된 시트 순서)
+  room: RoomWeek | null; // 동방 타임테이블 (첫 탭)
   docs: ClubDoc[];
   notifications: Notification[];
   fetchedAt: string; // ISO

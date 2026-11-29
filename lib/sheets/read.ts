@@ -1,19 +1,25 @@
 /**
  * 시트 읽기 — 탭 하나를 읽어 ClubSnapshot 조각으로 바꾸는 함수들 (서버 전용)
  *
- * 구조는 docs/data-schema.md 기준. 함수는 두 층으로 나뉜다.
+ * 구조는 docs/data-schema.md v0.4 기준. 함수는 두 층으로 나뉜다.
  *
  * 1) parse○○(rows)  : 탭의 셀 값(2차원 배열) → 타입. 구글 API를 부르지 않는 순수 함수
  * 2) read○○(...)     : 구글에서 읽고 parse○○ 로 바꿈. 에이전트 도구는 필요한 탭만 이걸로 읽으면 된다
  *
  * 화면용 전체 스냅샷(readClubSnapshot)은 API 한도를 아끼려고 **파일마다 batchGet 한 번**으로 읽는다.
- *   시스템 시트 1회(탭 5개) + 배치표 시트마다 1회(신청·배치표) + 동방 1회(현재주차 탭) = 4회
+ *   시스템 시트 1회(탭 5개) + 배치표 시트마다 1회(신청·배치표) + 날짜목록 시트마다 1회(첫 탭)
+ *   + 동방 1회(첫 탭) = 4회
  *
  * 셀 값은 UNFORMATTED_VALUE 로 받는다: 날짜는 엑셀 일련번호(46364), 시각은 하루 비율(0.625),
  * 체크박스는 true/false, 빈칸은 "" 또는 줄 끝 생략 → 모두 여기서 문자열/불리언/null 로 바꾼다.
+ *
+ * 동아리 시트의 날짜에는 연도가 없다 (찬양 머리글 "12/8 (화)", 아침묵상 A열 "12월" + B열 "8 화").
+ * 연도는 `설정`의 시연기준일 연도(baseYear)에서 시작해, 위→아래·왼→오른쪽으로 읽다가
+ * 월이 작아지면(12월 → 1월) 다음 해로 넘긴다 → createYearResolver
  */
 import type {
   Category,
+  ChangeMode,
   ClubDoc,
   ClubSettings,
   ClubSnapshot,
@@ -31,7 +37,14 @@ import type {
   TimeString,
   Weekday,
 } from "@/lib/types";
-import { CATEGORIES, DOC_KINDS, PERMISSIONS, SHEET_KINDS, WEEKDAYS } from "@/lib/types";
+import {
+  CATEGORIES,
+  CHANGE_MODES,
+  DOC_KINDS,
+  PERMISSIONS,
+  SHEET_KINDS,
+  WEEKDAYS,
+} from "@/lib/types";
 import { getSheetsClient, getSystemSpreadsheetId } from "@/lib/sheets/client";
 
 /** 구글 API가 돌려주는 셀 값 */
@@ -52,6 +65,15 @@ export const BOARD_TABS = {
   applications: "신청",
   board: "배치표",
 } as const;
+
+/**
+ * 탭 이름 없는 범위 = 파일의 첫 탭. 날짜목록(아침묵상)·타임테이블(동방)은 첫 탭을 읽는다
+ * (실제 동아리 시트의 탭 이름은 "아묵 섬김", "시트1"처럼 제각각이라 이름에 기대지 않음)
+ */
+export const FIRST_TAB_RANGE = "A:Z";
+
+/** 동방 타임테이블에서 주차 라벨("12월 2주차")이 있는 칸 = G1 */
+export const ROOM_LABEL_CELL = { row: 0, col: 6 } as const;
 
 /* ------------------------------------------------------------ 셀 변환 */
 
@@ -101,6 +123,70 @@ export function cellTime(cell: Cell): TimeString | null {
   const h = String(Math.floor(minutes / 60)).padStart(2, "0");
   const mm = String(minutes % 60).padStart(2, "0");
   return `${h}:${mm}`;
+}
+
+/* ------------------------------------------------ 연도 없는 날짜 */
+
+export interface MonthDay {
+  month: number; // 1~12
+  day: number; // 1~31
+}
+
+function validMonthDay(month: number, day: number): MonthDay | null {
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31 ? { month, day } : null;
+}
+
+/** "12/8 (화)", "12/8", "12.8" → { month: 12, day: 8 } | null (찬양 날짜 머리글) */
+export function cellMonthDay(cell: Cell): MonthDay | null {
+  const m = cellText(cell)?.match(/^(\d{1,2})\s*[/.]\s*(\d{1,2})(?!\d)/);
+  return m ? validMonthDay(Number(m[1]), Number(m[2])) : null;
+}
+
+/** 설정의 시연기준일 연도, 없으면 올해 */
+export function baseYearOf(settings: Pick<ClubSettings, "demoDate">): number {
+  const year = settings.demoDate ? Number(settings.demoDate.slice(0, 4)) : NaN;
+  return Number.isFinite(year) ? year : new Date().getFullYear();
+}
+
+/**
+ * 연도 없는 날짜를 **시트에 적힌 순서대로** 넣으면 "YYYY-MM-DD" 를 돌려준다.
+ * 첫 날짜는 baseYear, 앞 날짜보다 월이 작아지면(12월 → 1월) 다음 해.
+ * 연도까지 적힌 날짜(resolveFull)를 만나면 그 연도로 맞춘다.
+ *
+ * 예) baseYear 2026: 11/24 → 2026-11-24, 12/29 → 2026-12-29, 1/5 → 2027-01-05
+ */
+export function createYearResolver(baseYear: number) {
+  let year = baseYear;
+  let prevMonth: number | null = null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    resolve({ month, day }: MonthDay): DateString {
+      if (prevMonth !== null && month < prevMonth) year++;
+      prevMonth = month;
+      return `${year}-${pad(month)}-${pad(day)}`;
+    },
+    resolveFull(date: DateString): DateString {
+      year = Number(date.slice(0, 4));
+      prevMonth = Number(date.slice(5, 7));
+      return date;
+    },
+  };
+}
+
+/**
+ * 날짜 머리글 칸들(왼→오른쪽) → 날짜. 날짜가 아닌 칸은 null.
+ * "12/8 (화)" 글자(v0.4)와 연도까지 있는 날짜(일련번호, "2026-12-08")를 모두 받는다.
+ * 시트 쓰기(write.ts)에서 머리글로 열을 찾을 때도 이 함수를 쓰면 읽기와 날짜가 맞는다.
+ */
+export function headerDates(cells: Cell[], baseYear: number): (DateString | null)[] {
+  const resolver = createYearResolver(baseYear);
+  return cells.map((cell) => {
+    // 글자는 "12/8" 모양을 먼저 본다 ("12.8"이 일련번호로 읽히지 않게)
+    const md = typeof cell === "number" ? null : cellMonthDay(cell);
+    if (md) return resolver.resolve(md);
+    const full = cellDate(cell);
+    return full ? resolver.resolveFull(full) : null;
+  });
 }
 
 function cellNumber(cell: Cell): number | null {
@@ -161,14 +247,25 @@ export function parseMembers(rows: Rows): Member[] {
   });
 }
 
-/** 탭 `연결된 시트`: 이름 | 종류 | 시트ID | 관련 (종류·관련이 목록에 없는 줄은 건너뜀) */
+/** 종류만 적고 변경 방식을 비워 둔 줄의 기본값 */
+const DEFAULT_MODE: Record<SheetKind, ChangeMode> = {
+  배치표: "대표 선택",
+  날짜목록: "당사자 교환",
+  타임테이블: "빈칸 예약",
+};
+
+/**
+ * 탭 `연결된 시트`: 이름 | 종류 | 변경 방식 | 시트ID | 관련
+ * 종류·관련이 목록에 없는 줄은 건너뜀. 변경 방식이 비었거나 목록에 없으면 종류의 기본값.
+ */
 export function parseLinkedSheets(rows: Rows): LinkedSheet[] {
   return tableRows(rows).flatMap((get) => {
     const name = cellText(get("이름"));
     const kind = oneOf<SheetKind>(SHEET_KINDS, cellText(get("종류")));
     const category = oneOf<Category>(CATEGORIES, cellText(get("관련")));
     if (!name || !kind || !category) return [];
-    return [{ name, kind, sheetId: cellText(get("시트ID")) ?? "", category }];
+    const mode = oneOf<ChangeMode>(CHANGE_MODES, cellText(get("변경 방식"))) ?? DEFAULT_MODE[kind];
+    return [{ name, kind, mode, sheetId: cellText(get("시트ID")) ?? "", category }];
   });
 }
 
@@ -209,7 +306,11 @@ export function parseNotifications(rows: Rows): Notification[] {
   });
 }
 
-/** 탭 `설정`: 키 | 값 (동아리이름, 현재주차, 찬양요일, 시연기준일) */
+/**
+ * 탭 `설정`: 키 | 값 (동아리이름, 찬양요일, 시연기준일)
+ * v0.4에서 `현재주차` 키는 없어지고 currentWeek 는 동방 G1에서 채운다(readClubSnapshot).
+ * 예전 시트에 `현재주차`가 남아 있으면 G1이 비었을 때만 쓰인다.
+ */
 export function parseSettings(rows: Rows): ClubSettings {
   const values = new Map<string, Cell>();
   for (const get of tableRows(rows)) {
@@ -224,22 +325,30 @@ export function parseSettings(rows: Rows): ClubSettings {
   };
 }
 
-/* ---------------------------------- 배치표형 시트 (찬양 / 아침묵상): 파싱 */
+/* ------------------------------------------- 배치표형 시트 (찬양): 파싱 */
+
+/** 머리글 줄에서 첫 두 칸(역할|이름, 역할|순번) 뒤의 날짜 열들 */
+function dateColumnsOf(header: Cell[], baseYear: number): { date: DateString; col: number }[] {
+  return headerDates(header.slice(2), baseYear).flatMap((date, i) =>
+    date ? [{ date, col: i + 2 }] : [],
+  );
+}
 
 /**
  * 탭 `신청`: 머리글 `역할 | 이름 | 날짜…` 아래 한 줄 = (역할, 이름, 날짜별 체크박스)
  * available 은 `dates`(배치표의 날짜) 순서에 맞춘다. 신청 탭에 없는 날짜는 false.
  */
-export function parseApplications(rows: Rows, dates: DateString[]): DutyApplication[] {
+export function parseApplications(
+  rows: Rows,
+  dates: DateString[],
+  baseYear: number,
+): DutyApplication[] {
   const headerRow = findRow(rows, ["역할", "이름"]);
   if (headerRow < 0) return [];
-  const header = rows[headerRow];
   const columnOf = new Map<DateString, number>();
-  header.forEach((cell, i) => {
-    if (i < 2) return;
-    const date = cellDate(cell);
-    if (date && !columnOf.has(date)) columnOf.set(date, i);
-  });
+  for (const { date, col } of dateColumnsOf(rows[headerRow], baseYear)) {
+    if (!columnOf.has(date)) columnOf.set(date, col);
+  }
 
   const result: DutyApplication[] = [];
   for (const row of rows.slice(headerRow + 1)) {
@@ -263,7 +372,10 @@ export function parseApplications(rows: Rows, dates: DateString[]): DutyApplicat
  *   머리글 `역할 | 순번 | 날짜…` → 그 아래 자리(slot) 줄들
  *   → `이름 | 배치 횟수` 머리글 → 그 아래 사람별 배치 횟수
  */
-export function parseBoardTab(rows: Rows): {
+export function parseBoardTab(
+  rows: Rows,
+  baseYear: number,
+): {
   dates: DateString[];
   slots: DutySlot[];
   counts: Record<string, number>;
@@ -271,12 +383,7 @@ export function parseBoardTab(rows: Rows): {
   const headerRow = findRow(rows, ["역할", "순번"]);
   if (headerRow < 0) return { dates: [], slots: [], counts: {} };
 
-  const dateColumns: { date: DateString; col: number }[] = [];
-  rows[headerRow].forEach((cell, col) => {
-    if (col < 2) return;
-    const date = cellDate(cell);
-    if (date) dateColumns.push({ date, col });
-  });
+  const dateColumns = dateColumnsOf(rows[headerRow], baseYear);
 
   const countsRow = findRow(rows, ["이름", "배치 횟수"], headerRow + 1);
   const slotEnd = countsRow < 0 ? rows.length : countsRow;
@@ -310,13 +417,66 @@ export function parseDutyBoard(
   sheet: LinkedSheet,
   applicationRows: Rows,
   boardRows: Rows,
+  baseYear: number,
 ): DutyBoard {
-  const { dates, slots, counts } = parseBoardTab(boardRows);
+  const { dates, slots, counts } = parseBoardTab(boardRows, baseYear);
   return {
     sheet,
     dates,
     slots,
-    applications: parseApplications(applicationRows, dates),
+    applications: parseApplications(applicationRows, dates, baseYear),
+    counts,
+  };
+}
+
+/* --------------------------------------- 날짜목록형 시트 (아침묵상): 파싱 */
+
+/** 날짜목록형의 유일한 자리 이름 (docs/tasks.md 3.1) */
+export const DATE_LIST_ROLE = "담당";
+
+/**
+ * 날짜목록 탭 (머리글 없음, 위→아래)
+ *   A = 그 달 첫 줄에만 "11월 아묵 섬김" 같은 월 표시
+ *   B = "8 화" (일 + 요일). "12/8"처럼 월까지 적혀 있으면 그 월을 쓴다
+ *   C = 담당자 이름 (빈칸 = 미배치)
+ * → DutyBoard: slots = [{ role: "담당", seq: null }], applications = [], counts = 사람별 횟수
+ *
+ * 월 표시가 나오기 전 줄, B가 날짜가 아닌 줄은 건너뛴다.
+ */
+export function parseDateList(sheet: LinkedSheet, rows: Rows, baseYear: number): DutyBoard {
+  const resolver = createYearResolver(baseYear);
+  let month: number | null = null;
+  const dates: DateString[] = [];
+  const assignees: (string | null)[] = [];
+
+  for (const row of rows) {
+    const monthLabel = cellText(row[0])?.match(/(\d{1,2})\s*월/);
+    if (monthLabel) month = Number(monthLabel[1]);
+
+    let date: DateString | null = null;
+    const md = typeof row[1] === "number" ? null : cellMonthDay(row[1]);
+    const dayOnly = cellText(row[1])?.match(/^(\d{1,2})(?![\d/.])/);
+    if (md) {
+      month = md.month;
+      date = resolver.resolve(md);
+    } else if (dayOnly && month !== null) {
+      const parsed = validMonthDay(month, Number(dayOnly[1]));
+      if (parsed) date = resolver.resolve(parsed);
+    }
+    if (!date) continue;
+
+    dates.push(date);
+    assignees.push(cellText(row[2]));
+  }
+
+  const counts: Record<string, number> = {};
+  for (const name of assignees) if (name) counts[name] = (counts[name] ?? 0) + 1;
+
+  return {
+    sheet,
+    dates,
+    slots: [{ role: DATE_LIST_ROLE, seq: null, assignees }],
+    applications: [],
     counts,
   };
 }
@@ -324,10 +484,12 @@ export function parseDutyBoard(
 /* ------------------------------------------ 타임테이블형 시트 (동방): 파싱 */
 
 /**
- * 주차 탭 (예: `12월 2주차`)
- *   요일 머리글 줄(B~F = 월~금) 아래로 A열 = 시각, B~F = 예약자 이름
+ * 타임테이블 탭 하나 (v0.4: 첫 탭 `시트1`, 주차마다 탭을 만들지 않음)
+ *   G1 = 주차 라벨 "12월 2주차"
+ *   요일 머리글 줄(B~F = 월~금) 아래로 A열 = 시각, B~F = 예약자 이름 또는 행사명("기도회")
  */
-export function parseRoomWeek(sheet: LinkedSheet, label: string, rows: Rows): RoomWeek {
+export function parseRoomWeek(sheet: LinkedSheet, rows: Rows): RoomWeek {
+  const label = cellText(rows[ROOM_LABEL_CELL.row]?.[ROOM_LABEL_CELL.col]) ?? "";
   let headerRow = -1;
   const dayColumns: { day: Weekday; col: number }[] = [];
   for (let r = 0; r < rows.length && headerRow < 0; r++) {
@@ -368,14 +530,19 @@ function tabRange(tab: string): string {
  * 없는 탭이 섞이면 구글이 요청 전체를 거절하므로, 탭 이름은 정확히 넘길 것.
  */
 export async function readTabs(spreadsheetId: string, tabs: string[]): Promise<Rows[]> {
+  return readRanges(spreadsheetId, tabs.map(tabRange));
+}
+
+/** A1 범위를 그대로 batchGet. 탭 이름이 없는 범위("A:Z")는 첫 탭 */
+export async function readRanges(spreadsheetId: string, ranges: string[]): Promise<Rows[]> {
   const res = await getSheetsClient().spreadsheets.values.batchGet({
     spreadsheetId,
-    ranges: tabs.map(tabRange),
+    ranges,
     valueRenderOption: "UNFORMATTED_VALUE",
     dateTimeRenderOption: "SERIAL_NUMBER",
   });
-  const ranges = res.data.valueRanges ?? [];
-  return tabs.map((_, i) => (ranges[i]?.values ?? []) as Rows);
+  const result = res.data.valueRanges ?? [];
+  return ranges.map((_, i) => (result[i]?.values ?? []) as Rows);
 }
 
 async function readSystemTab(tab: string): Promise<Rows> {
@@ -437,19 +604,30 @@ export async function readSystem(): Promise<SystemData> {
 
 // --- 연결된 시트 ---
 
-/** 배치표형 시트 하나 (`신청` + `배치표`, batchGet 1회) */
-export async function readDutyBoard(sheet: LinkedSheet): Promise<DutyBoard> {
+/** 배치표형 시트 하나 (`신청` + `배치표`, batchGet 1회). baseYear = baseYearOf(settings) */
+export async function readDutyBoard(sheet: LinkedSheet, baseYear: number): Promise<DutyBoard> {
   const [applications, board] = await readTabs(sheet.sheetId, [
     BOARD_TABS.applications,
     BOARD_TABS.board,
   ]);
-  return parseDutyBoard(sheet, applications, board);
+  return parseDutyBoard(sheet, applications, board, baseYear);
 }
 
-/** 동방 타임테이블에서 `week` 이름의 탭 하나 (보통 settings.currentWeek) */
-export async function readRoomWeek(sheet: LinkedSheet, week: string): Promise<RoomWeek> {
-  const [rows] = await readTabs(sheet.sheetId, [week]);
-  return parseRoomWeek(sheet, week, rows);
+/** 날짜목록형 시트 하나 (첫 탭). baseYear = baseYearOf(settings) */
+export async function readDateList(sheet: LinkedSheet, baseYear: number): Promise<DutyBoard> {
+  const [rows] = await readRanges(sheet.sheetId, [FIRST_TAB_RANGE]);
+  return parseDateList(sheet, rows, baseYear);
+}
+
+/** 배치표·날짜목록 시트를 종류에 맞게 읽는다 */
+export function readBoard(sheet: LinkedSheet, baseYear: number): Promise<DutyBoard> {
+  return sheet.kind === "날짜목록" ? readDateList(sheet, baseYear) : readDutyBoard(sheet, baseYear);
+}
+
+/** 동방 타임테이블 (첫 탭, 주차 라벨은 G1) */
+export async function readRoomWeek(sheet: LinkedSheet): Promise<RoomWeek> {
+  const [rows] = await readRanges(sheet.sheetId, [FIRST_TAB_RANGE]);
+  return parseRoomWeek(sheet, rows);
 }
 
 /* ------------------------------------------------------------ 전체 스냅샷 */
@@ -457,17 +635,19 @@ export async function readRoomWeek(sheet: LinkedSheet, week: string): Promise<Ro
 /** GET /api/sheets 가 돌려주는 전체 스냅샷 (구글 API 호출 = 파일 수만큼) */
 export async function readClubSnapshot(): Promise<ClubSnapshot> {
   const system = await readSystem();
-  const boardSheets = system.linkedSheets.filter((s) => s.kind === "배치표" && s.sheetId);
+  const baseYear = baseYearOf(system.settings);
+  // 배치표·날짜목록은 연결된 시트 순서 그대로
+  const boardSheets = system.linkedSheets.filter((s) => s.kind !== "타임테이블" && s.sheetId);
   const roomSheet = system.linkedSheets.find((s) => s.kind === "타임테이블" && s.sheetId);
-  const week = system.settings.currentWeek;
 
   const [boards, room] = await Promise.all([
-    Promise.all(boardSheets.map(readDutyBoard)),
-    roomSheet && week ? readRoomWeek(roomSheet, week) : Promise.resolve(null),
+    Promise.all(boardSheets.map((sheet) => readBoard(sheet, baseYear))),
+    roomSheet ? readRoomWeek(roomSheet) : Promise.resolve(null),
   ]);
 
   return {
-    settings: system.settings,
+    // currentWeek = 동방 G1 (v0.4). G1이 비었으면 예전 설정값
+    settings: { ...system.settings, currentWeek: room?.label || system.settings.currentWeek },
     members: system.members,
     boards,
     room,

@@ -14,7 +14,7 @@ interface InboxPanelProps {
 
 /**
  * 알림함 — DESIGN.md 6장 Category: 담당 날짜별 묶음, 항목엔 카테고리 태그 없음.
- * 같은 날 여러 역할(예: 아침묵상 인도 + 찬양 싱어)은 알림 1건으로 묶여 오므로 날짜로 모은다.
+ * 같은 날 여러 역할(예: 아침묵상 + 찬양 싱어)은 알림 1건으로 묶여 오므로 날짜로 모은다.
  */
 export function InboxPanel({ notifications, unreadIds }: InboxPanelProps) {
   const groups = groupByDate(notifications);
