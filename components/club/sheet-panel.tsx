@@ -1,0 +1,222 @@
+"use client";
+
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import type { Category, ClubSnapshot, DutyBoard, RoomWeek } from "@/lib/types";
+import {
+  formatMonthDay,
+  formatShortDate,
+  isSameWeek,
+  mondayOf,
+  referenceDate,
+  weekdayOf,
+} from "@/lib/date";
+import { cn } from "@/lib/utils";
+import {
+  DutyTable,
+  type DutyTableCell,
+  type DutyTableColumn,
+  type DutyTableRow,
+} from "./duty-table";
+
+/** 패널 탭 순서 (DESIGN.md 5장: 찬양 · 아침묵상 · 동방) */
+export const PANEL_TABS: Category[] = ["찬양", "아침묵상", "동방"];
+
+interface SheetPanelProps {
+  snapshot: ClubSnapshot;
+  activeTab: Category;
+  onTabChange: (tab: Category) => void;
+}
+
+export function SheetPanel({ snapshot, activeTab, onTabChange }: SheetPanelProps) {
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const today = referenceDate(snapshot.settings.demoDate);
+
+  function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const current = PANEL_TABS.indexOf(activeTab);
+    const step = e.key === "ArrowRight" ? 1 : -1;
+    const next = (current + step + PANEL_TABS.length) % PANEL_TABS.length;
+    onTabChange(PANEL_TABS[next]);
+    tabRefs.current[next]?.focus();
+  }
+
+  return (
+    <section aria-label="연결된 시트" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        role="tablist"
+        aria-label="시트 종류"
+        onKeyDown={handleKeyDown}
+        className="flex shrink-0 gap-6 border-b border-line px-8"
+      >
+        {PANEL_TABS.map((tab, i) => {
+          const selected = tab === activeTab;
+          return (
+            <button
+              key={tab}
+              ref={(el) => {
+                tabRefs.current[i] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`sheet-tab-${i}`}
+              aria-selected={selected}
+              aria-controls="sheet-tabpanel"
+              tabIndex={selected ? 0 : -1}
+              onClick={() => onTabChange(tab)}
+              className={cn(
+                "-mb-px border-b-2 py-3 text-[15px] whitespace-nowrap",
+                selected
+                  ? "border-ink font-[650] text-ink"
+                  : "border-transparent font-[450] text-ink-secondary hover:text-ink",
+              )}
+            >
+              {tab}
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        role="tabpanel"
+        id="sheet-tabpanel"
+        aria-labelledby={`sheet-tab-${PANEL_TABS.indexOf(activeTab)}`}
+        className="min-h-0 flex-1 overflow-y-auto px-8 py-6"
+      >
+        <PanelBody snapshot={snapshot} tab={activeTab} today={today} />
+      </div>
+    </section>
+  );
+}
+
+function PanelBody({
+  snapshot,
+  tab,
+  today,
+}: {
+  snapshot: ClubSnapshot;
+  tab: Category;
+  today: string;
+}) {
+  if (tab === "동방") {
+    if (!snapshot.room) return <EmptyNote>이번 주 동방 타임테이블이 아직 없어요.</EmptyNote>;
+    return <RoomView room={snapshot.room} today={today} />;
+  }
+
+  const board = snapshot.boards.find((b) => b.sheet.category === tab);
+  if (!board) return <EmptyNote>{tab} 시트가 아직 연결되지 않았어요.</EmptyNote>;
+  return <BoardView board={board} today={today} />;
+}
+
+function BoardView({ board, today }: { board: DutyBoard; today: string }) {
+  const columns: DutyTableColumn[] = board.dates.map((date) => ({
+    key: date,
+    label: formatShortDate(date),
+    current: isSameWeek(date, today),
+  }));
+
+  const rows: DutyTableRow[] = board.slots.map((slot) => ({
+    key: `${slot.role}-${slot.seq ?? 0}`,
+    label: slot.seq === null ? slot.role : `${slot.role} ${slot.seq}`,
+    cells: board.dates.map((_, i) => ({ value: slot.assignees[i] ?? null })),
+  }));
+
+  return (
+    <>
+      <PanelHeading title={board.sheet.name} />
+      <DutyTable
+        caption={`${board.sheet.name} 배치표`}
+        cornerLabel="역할"
+        columns={columns}
+        rows={rows}
+      />
+    </>
+  );
+}
+
+function RoomView({ room, today }: { room: RoomWeek; today: string }) {
+  const todayWeekday = weekdayOf(today);
+
+  // 동방 타임테이블 현재 탭 = 기준일이 속한 주 (설정 `현재주차`). 요일 머리글 날짜는 그 주 월요일부터 계산
+  const columns: DutyTableColumn[] = room.days.map((day, d) => ({
+    key: day,
+    label: `${day} ${formatMonthDay(mondayOf(today, d))}`,
+    current: day === todayWeekday,
+  }));
+
+  const grid = mergeRuns(room);
+  const rows: DutyTableRow[] = room.times.map((time, t) => ({
+    key: time,
+    label: time,
+    cells: room.days.map((_, d) => grid[t][d]),
+  }));
+
+  return (
+    <>
+      <PanelHeading title={room.sheet.name} meta={room.label} />
+      <DutyTable
+        caption={`${room.sheet.name} ${room.label}`}
+        cornerLabel="시간"
+        columns={columns}
+        rows={rows}
+        emptyLabel=""
+        dense
+        blocks
+        fixedLayout
+      />
+    </>
+  );
+}
+
+/** 같은 요일에 같은 사람이 연속으로 적힌 칸을 하나로 합침 → grid[time][day] */
+function mergeRuns(room: RoomWeek): DutyTableCell[][] {
+  const grid: DutyTableCell[][] = room.times.map((_, t) =>
+    room.days.map((_, d) => ({ value: room.cells[t]?.[d] ?? null })),
+  );
+
+  room.days.forEach((_, d) => {
+    let t = 0;
+    while (t < room.times.length) {
+      const name = grid[t][d].value;
+      let end = t + 1;
+      if (name) {
+        while (end < room.times.length && grid[end][d].value === name) {
+          grid[end][d] = { value: name, covered: true };
+          end++;
+        }
+        const span = end - t;
+        grid[t][d] = {
+          value: name,
+          rowSpan: span,
+          // 끝나는 시간만 "~13:00". 30분짜리(한 칸)는 이름만
+          detail: span > 1 ? `~${addMinutes(room.times[end - 1], 30)}` : undefined,
+        };
+      }
+      t = end;
+    }
+  });
+
+  return grid;
+}
+
+/** "12:30" + 30 → "13:00" */
+function addMinutes(time: string, minutes: number): string {
+  const [h, m] = time.split(":").map(Number);
+  const total = h * 60 + m + minutes;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function PanelHeading({ title, meta }: { title: string; meta?: string }) {
+  return (
+    <div className="mb-4 flex flex-wrap items-baseline gap-x-2">
+      <h2 className="text-[17px] leading-6 font-bold tracking-[-0.02em] text-ink">{title}</h2>
+      {meta && (
+        <span className="text-[13px] leading-[18px] whitespace-nowrap text-ink-muted">{meta}</span>
+      )}
+    </div>
+  );
+}
+
+function EmptyNote({ children }: { children: ReactNode }) {
+  return <p className="text-[15px] leading-[23px] text-ink-secondary">{children}</p>;
+}

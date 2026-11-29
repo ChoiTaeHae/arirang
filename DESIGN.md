@@ -33,7 +33,7 @@
 
 - **SUIT Variable** 하나(`app/fonts`, `next/font/local`). 다른 글꼴(Pretendard, Inter, Geist, 명조체) 추가 금지.
 - 크기: 인사말 30/38 800 · 제목 20/28 750 · 카드 질문 17/24 700 · **본문 15/23 450** · 이름·라벨·버튼 14~15 650 · 캡션 13/18 450.
-- **12px 이하 금지.** 숫자·날짜·시간에는 `tabular-nums`. 제목 `tracking-[-0.02em]`.
+- **12px 이하 금지.** SUIT는 `tabular-nums`를 쓰지 않는다(숫자 1이 벌어짐). 제목 `tracking-[-0.02em]`.
 
 ## 4. 줄바꿈 (모든 화면 공통, 반드시)
 
