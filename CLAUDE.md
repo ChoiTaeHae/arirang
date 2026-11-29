@@ -22,7 +22,7 @@
 | 영역 | 선택 | 비고 |
 |---|---|---|
 | 프레임워크 | Next.js (App Router) + TypeScript | `create-next-app@latest` |
-| 스타일 | Tailwind CSS + shadcn/ui | |
+| 스타일 | Tailwind CSS + shadcn/ui, 토큰은 `app/globals.css` | **화면 작업 전 `DESIGN.md` 필독**. 글꼴 SUIT(`app/fonts`) |
 | 데이터 | Google Sheets API (`googleapis`), 서비스 계정 인증 | 시트를 서비스 계정 이메일에 '편집자'로 공유 |
 | AI | Vercel AI SDK (`ai`) + `@ai-sdk/google`(기본) / `@ai-sdk/groq`(예비) | 제공사는 환경변수로 전환 |
 | LLM | Google Gemini Flash 계열 무료 티어 (기본), Groq (예비) | 모델 ID는 `LLM_MODEL` 환경변수 |
@@ -80,6 +80,7 @@ docs/
 | `closeRound` | 회차 마감 → 새 탭 생성 | ⑤ |
 
 ## 7. 작업 규칙
+- **UI를 만들거나 고칠 때는 `DESIGN.md`를 기준으로 한다.** Tailwind 기본 색 팔레트(teal, emerald, indigo 등)·임의 hex·새 글꼴을 쓰지 말고 토큰 클래스만 쓴다. 디자인 규칙 자체를 바꿀 때는 `DESIGN.md`와 `app/globals.css`를 같이 고친다.
 - `main`에 직접 push 금지 → `feat/기능명` 브랜치 → PR → 합치기
 - `lib/types.ts` 변경은 상대에게 먼저 알리고 PR 설명에 적기
 - 커밋 메시지는 한국어, 무엇을 했는지 한 줄로 (예: `시트 통합 패널 탭 전환 추가`)
