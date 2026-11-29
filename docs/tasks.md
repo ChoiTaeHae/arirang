@@ -23,10 +23,11 @@
 ### 태해 (에이전트 · 백엔드)
 
 - ~~T1. `GET /api/sheets`~~ → **11/29 시호가 맡기로 함** (아래 시호 T1)
-- [ ] **T2. 규칙 기반 도구 함수** (`lib/agent/tools/`) — 11/30 오후
+- [x] **T2. 규칙 기반 도구 함수** (`lib/agent/tools/`) — 11/30 오후
   - `getDuties`, `findMember`, `findReplacement`(대신할 사람 후보 순위), `reassignDuty`, `createNotifications` 먼저. 순위 규칙은 4장 시나리오 기준.
   - 시트 **읽기**는 시호의 `lib/sheets/read.ts`를 가져다 쓰기(11/29 밤에 올라옴). **쓰기**(`lib/sheets/write.ts`: 배치표 칸·동방 칸 기록, 알림함 줄 추가)는 태해.
   - 완료 기준: LLM 없이 함수만 불러도 "12/8 찬양 싱어 1 한별빛 빠짐 → 후보 1순위 오은솔(0회), 2순위 장하늘(1회)"이 나옴.
+  - 결과: `npm run check:tools`로 확인(가짜 데이터 12개 통과). 도구는 `ClubSnapshot`만 받으므로 read.ts가 오면 입력만 바꾸면 됨. `reassignDuty`는 `proposeReplacement`(제안) + `planReassign`(바꿀 칸·알림 미리 계산) + `executeAction`(확인 후 기록)으로 나눔. `write.ts`는 시트 클라이언트를 인자로 받음(`writeDutyCell(getSheetsClient(), …)`) — **진짜 시트 쓰기 테스트는 서비스 계정 키를 넣은 뒤 T3에서.**
 - [ ] **T3. `POST /api/chat`** — 11/30 저녁
   - AI SDK `streamText` + 도구. **시트를 바꾸는 도구는 바로 실행하지 않고 제안 먼저**(3.2 참고).
   - 완료 기준: 화면의 빠른 명령 "한별빛 12/8 찬양 못 한대" → 확인 카드 → "변경하고 알림 보내기" → 진짜 시트가 바뀌고 알림함 탭에 알림 1줄 추가.
