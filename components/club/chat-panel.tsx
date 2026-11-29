@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { ChatMessage } from "@/lib/chat";
+import type { AgentAction, ClubSnapshot } from "@/lib/types";
+import { QUICK_COMMANDS } from "@/lib/mock/chat";
+import { AgentActionCard } from "./agent-action-card";
+import { RichText } from "./rich-text";
+import { useAgentChat } from "./use-agent-chat";
+import { cn } from "@/lib/utils";
+
+interface ChatPanelProps {
+  snapshot: ClubSnapshot;
+  onActionApplied: (action: AgentAction) => void;
+}
+
+/**
+ * 동아리 메인 왼쪽 아리랑 채팅 — 메시지 목록(스크롤) + 빠른 명령 + 입력창.
+ * 대화 상태와 보내기는 useAgentChat 하나에서만 다룬다.
+ */
+export function ChatPanel({ snapshot, onActionApplied }: ChatPanelProps) {
+  const { messages, status, sendMessage, confirmAction, chooseAnother } = useAgentChat({
+    snapshot,
+    onActionApplied,
+  });
+  const [draft, setDraft] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const busy = status !== "ready";
+  const canSend = !busy && draft.trim().length > 0;
+
+  // 새 메시지·카드 상태가 바뀌면 맨 아래로
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [messages, status]);
+
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy || !draft.trim()) return;
+    sendMessage(draft);
+    setDraft("");
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div
+        ref={listRef}
+        role="log"
+        aria-label="대화 내용"
+        aria-live="polite"
+        className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-6"
+      >
+        {messages.map((m) => (
+          <MessageItem
+            key={m.id}
+            message={m}
+            busy={busy}
+            onConfirm={confirmAction}
+            onChooseAnother={chooseAnother}
+          />
+        ))}
+        {status === "submitted" && (
+          <p className="text-[13px] leading-[18px] text-ink-muted">아리랑이 시트를 확인하고 있어요.</p>
+        )}
+      </div>
+
+      <div className="shrink-0 px-6 pt-2 pb-5">
+        {/* 한 줄 고정, 넘치면 가로 스크롤 (스크롤바 숨김). 패널 끝까지 밀리도록 좌우 여백을 안쪽으로 */}
+        <div className="-mx-6 mb-3 flex flex-nowrap gap-2 overflow-x-auto px-6 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {QUICK_COMMANDS.map((command) => (
+            <button
+              key={command}
+              type="button"
+              disabled={busy}
+              onClick={() => sendMessage(command)}
+              className="h-8 shrink-0 rounded-full bg-canvas px-3 text-[13px] leading-[18px] font-[650] whitespace-nowrap text-ink ring-1 ring-line-strong hover:bg-hover disabled:pointer-events-none disabled:text-ink-muted"
+            >
+              {command}
+            </button>
+          ))}
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-center gap-2 rounded-md bg-canvas p-1.5 ring-1 ring-line-strong focus-within:ring-2 focus-within:ring-jade-400"
+        >
+          <label htmlFor="chat-input" className="sr-only">
+            아리랑에게 부탁하기
+          </label>
+          <input
+            id="chat-input"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="아리랑에게 부탁할 일을 적어 주세요"
+            autoComplete="off"
+            className="h-[38px] min-w-0 flex-1 bg-transparent px-2.5 text-[15px] text-ink outline-none placeholder:text-ink-muted focus-visible:outline-none"
+          />
+          {/* 전송은 일반 주요 버튼 (비취는 에이전트 실행 전용). 비활성은 투명도 대신 배경 없는 muted 글자 */}
+          <button
+            type="submit"
+            disabled={!canSend}
+            className={cn(
+              "h-[38px] shrink-0 rounded-md px-4 text-sm font-[650] whitespace-nowrap",
+              canSend
+                ? "bg-fill-primary text-on-primary shadow-press hover:bg-fill-primary-hover"
+                : "pointer-events-none text-ink-muted",
+            )}
+          >
+            전송
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function MessageItem({
+  message,
+  busy,
+  onConfirm,
+  onChooseAnother,
+}: {
+  message: ChatMessage;
+  busy: boolean;
+  onConfirm: (proposalId: string) => void;
+  onChooseAnother: (proposalId: string) => void;
+}) {
+  if (message.role === "user") {
+    return (
+      <div className="flex justify-end">
+        <p className="max-w-[85%] rounded-lg bg-surface-muted px-4 py-2.5 text-[15px] leading-[23px] whitespace-pre-line text-ink">
+          <span className="sr-only">나: </span>
+          {message.parts.map((p) => (p.type === "text" ? p.text : null))}
+        </p>
+      </div>
+    );
+  }
+
+  // 아리랑 답 = 말풍선 없이 본문 글자. 시트 변경 제안은 카드로
+  return (
+    <div className="space-y-3">
+      <span className="sr-only">아리랑: </span>
+      {message.parts.map((p, i) =>
+        p.type === "text" ? (
+          <p key={i} className="text-[15px] leading-[23px] whitespace-pre-line text-ink">
+            <RichText text={p.text} />
+          </p>
+        ) : (
+          <AgentActionCard
+            key={p.proposal.id}
+            proposal={p.proposal}
+            state={p.state}
+            disabled={busy}
+            onConfirm={() => onConfirm(p.proposal.id)}
+            onChooseAnother={() => onChooseAnother(p.proposal.id)}
+          />
+        ),
+      )}
+    </div>
+  );
+}
