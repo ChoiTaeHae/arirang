@@ -1,0 +1,102 @@
+# DESIGN.md — 아리랑 화면 규칙
+
+> 화면을 만들거나 고칠 때 **이 문서가 기준**이에요. Claude Code는 UI 작업 전에 반드시 이 파일을 읽고 따르세요.
+> 토큰 값은 `app/globals.css`에 있고, 이 문서의 표와 같아야 해요. 둘 중 하나를 바꾸면 다른 쪽도 같이 고치세요.
+> 원본: 「아리랑 디자인 시스템」, 화면 시안: 「아리랑 화면 시안」(동아리 메인, 첫 화면) — 시호의 Claude 아티팩트.
+
+## 1. 원칙
+
+1. **장식이 아니라 정보로 보여준다.** 숫자 카드, 아이콘 타일, 색 블록 대신 실제 일정과 이름을 보여준다. 시트에 없는 것(사진, 의미 없는 색)은 만들지 않는다.
+2. **흰 바탕, 짧은 그림자, 작은 모서리.** 카드 = `bg-canvas shadow-card rounded-lg`(10px). 미색 바탕·큰 모서리·넓은 그림자 금지.
+3. **색 하나에 뜻 하나.** 비취 = 에이전트 실행과 새로 들어오는 사람. `jade-50` = 방금 바뀐 칸. 카테고리 4색 = 글자에만.
+4. **강조는 색보다 굵기.** 내 차례, 오늘, 이번 주는 `text-ink` + 굵기(650~700)로.
+5. **에이전트는 말로 설명하고, 사람이 확정한다.** 한 일은 한 줄 요약(과정은 펼쳐야 보임), 바뀌는 사람은 이름 칩 전 → 후, 확정은 사람이 누른다.
+
+## 2. 색 (Tailwind 클래스)
+
+| 역할 | 클래스 | 값 | 규칙 |
+|---|---|---|---|
+| 본문 바탕, 카드 | `bg-canvas` | #ffffff | |
+| 사이드바 | `bg-sidebar-bg` | #f6f6f7 | 오른쪽 `border-r border-line` |
+| 요약 줄, 표 머리글, 말풍선 | `bg-surface-muted` | #f4f4f5 | |
+| hover, 선택된 사이드바 항목 | `bg-hover` | #ececee | 선택 항목 글자는 `text-ink font-[650]` |
+| 선 | `border-line` / `border-line-strong` | #e6e6e9 / #d4d4d8 | 입력창·칩 외곽은 strong |
+| 글자 | `text-ink` / `text-ink-secondary` / `text-ink-muted` | #1c1c1e / #5b5b61 / #6b6b71 | 투명도로 회색 만들지 않기 |
+| 일반 주요 버튼 | `bg-fill-primary text-on-primary shadow-press` | #1c1c1e | 로그인, 저장. 화면당 1개 |
+| 에이전트 실행 버튼 | `bg-jade-600 hover:bg-jade-800 text-on-primary shadow-press` | #386652 | 변경하고 알림 보내기, 전송 |
+| 방금 바뀐 칸 | `bg-jade-50 text-jade-800 font-bold` | #eef8f3 | 3초 뒤 원래대로. 다른 뜻으로 쓰지 않기 |
+| 포커스 | (전역) `outline 2px jade-400` | #76a48f | globals.css에 이미 적용 |
+| 카테고리 글자 | `text-praise` 찬양 · `text-morning` 아침묵상 · `text-room` 동방 · `text-notice` 알림 | | **바탕색으로 깔지 않기** |
+| 오류 | `text-danger` / `bg-danger-bg` | #b42318 / #fdecea | |
+
+## 3. 글꼴
+
+- **SUIT Variable** 하나(`app/fonts`, `next/font/local`). 다른 글꼴(Pretendard, Inter, Geist, 명조체) 추가 금지.
+- 크기: 인사말 30/38 800 · 제목 20/28 750 · 카드 질문 17/24 700 · **본문 15/23 450** · 이름·라벨·버튼 14~15 650 · 캡션 13/18 450.
+- **12px 이하 금지.** 숫자·날짜·시간에는 `tabular-nums`. 제목 `tracking-[-0.02em]`.
+
+## 4. 줄바꿈 (모든 화면 공통, 반드시)
+
+- 전역 `word-break: keep-all`은 globals.css에 이미 있음. 끄지 말 것.
+- 사람 이름, 시간, 버튼 문구, 이름 칩, 표 칸, "싱어 1" 같은 역할: `whitespace-nowrap`.
+- 여러 칸 묶음은 고정 개수 대신 `grid-cols-[repeat(auto-fit,minmax(300px,1fr))]`.
+- 표는 `<div class="overflow-x-auto">`로 감싸고 표에 `min-w-[520px]`.
+
+## 5. 레이아웃
+
+- **사이드바** 240px: 동아리 전환 → 검색 → 홈 · 알림함 · 문서함 → "연결된 시트" 목록 → 맨 아래 내 이름·권한.
+- **상단 바** 56px: 제목(20 750) + 오른쪽 "N초 전 동기화"(캡션) + "구글 시트에서 열기"(텍스트 버튼).
+- **동아리 메인**: 왼쪽 채팅 440px + 오른쪽 시트 패널(탭: 찬양 · 아침묵상 · 동방, 선택 탭은 아래 2px `ink` 밑줄). 좁으면 위아래로 쌓임.
+- **첫 화면**: 날짜 → 인사말 → 한 줄 요약 → 이번 주 일정표 → (최근 알림 | 내 동아리) 두 열.
+- 본문 최대 폭 980px(첫 화면), 좌우 여백 32px.
+
+## 6. 컴포넌트
+
+**Button**
+- 채워진 버튼 = 단색 + `shadow-press`(아래 2px). 높이 38~44px, `rounded-md`, 14px 650. **그라데이션·광택 금지.**
+- 보조 동작(다른 사람 고르기, 취소) = 테두리·배경 없는 텍스트 버튼 `text-ink-secondary`, hover 때만 `bg-hover`.
+- 빠른 명령(채팅 입력창 위) = 흰 바탕 + `ring-1 ring-line-strong` 알약, 13px 650.
+
+**NameChip** (사람 표시. 아바타 만들지 않기)
+- 기본: `h-[30px] px-3 rounded-full ring-1 ring-inset ring-line-strong text-ink text-sm font-[650]`
+- 빠짐: `text-ink-muted line-through ring-line` / 들어옴: `ring-[1.5px] ring-jade-600 text-jade-800`
+- 전 → 후 사이 선 화살표 아이콘 16px `text-ink-muted`.
+
+**AgentActionCard** (에이전트가 시트를 바꾸기 전 확인)
+- `bg-canvas shadow-card rounded-lg overflow-hidden`. **연한 색 채움 + 색 테두리 금지.**
+- 맨 위 요약 줄 `bg-surface-muted px-5 py-2.5 text-[13px] text-ink-secondary`: "찬양 배치표에서 **대체 가능한 2명**을 비교했어요" + 오른쪽 "과정 보기 ⌄"(펼치면 단계 목록).
+- 질문 17px 700 → 맥락 한 줄 → NameChip 전 → 후 → 근거 문장(핵심만 `text-ink font-[650]`) → 버튼 줄(텍스트 버튼 + 비취 실행 버튼, 오른쪽 정렬, 넘치면 줄바꿈).
+- 데이터: `lib/types.ts`의 `AgentAction`(`summary`, `reason`, `changedCells`).
+
+**DutyTable** (배치표: 역할 × 날짜)
+- 외곽 `shadow-card rounded-lg`, 머리글 `bg-surface-muted text-[13px] font-[650] text-ink-secondary`, 이번 주 열 머리글만 `text-ink font-bold`.
+- 가로선만. 세로선·줄무늬 없음. 역할 14px `text-ink-secondary`, 이름 15px 650, 빈칸 "미배치" `text-ink-muted`.
+- 바뀐 칸 `bg-jade-50 text-jade-800 font-bold`, 3초 뒤 원래대로. 동방 타임테이블(시간 × 요일)도 같은 규칙.
+
+**WeekAgenda** (첫 화면 이번 주 일정)
+- 흰 패널 `shadow-card rounded-lg p-6`. 날짜 머리줄 13px 700(오늘만 `text-ink` + "오늘").
+- 행 `grid-cols-[52px_minmax(0,1fr)_auto]`: 시간 · 카테고리 색 글자 + 내용 · 사람.
+- **내 차례는 색이 아니라 굵기**: 행 전체 `text-ink`, 내용 650, "나" 700. 남의 일정은 `text-ink-secondary`.
+- 날짜 묶음은 `auto-fit minmax(300px,1fr)`. 일정 없는 주: "이번 주에는 맡은 일이 없어요."
+
+**Category** (카테고리 표시는 두 방식뿐)
+- 섞인 목록(일정표, 최근 알림): 줄 맨 앞 색 글자 13px 700 `text-praise` 등, 바탕 없음.
+- 모아 볼 수 있는 곳(알림함, 문서함): 카테고리별 묶음 제목 13px 650 `text-ink-muted`, 항목엔 태그 없음.
+
+## 7. 문구
+
+- 해요체, 짧게. 느낌표·이모지 없음.
+- 실행 버튼은 결과까지: "변경하고 알림 보내기".
+- 에이전트 근거는 문장 속 굵게: "배치 횟수가 **가장 적은** 사람이에요."
+- 아이콘은 `lucide-react` 선 아이콘 16px, 꼭 필요한 곳에만.
+
+## 8. 금지 목록 (AI 티)
+
+- 보라·남색 그라데이션, 광택 그라데이션 버튼, 유리 효과, 넓게 퍼지는 그림자
+- 그라데이션 원 안의 이니셜 아바타
+- 같은 크기 색 블록 카드 나열, "아이콘 타일 + 큰 숫자 + 캡션" 카드
+- 연한 색 바탕 알약 태그, 연한 채움 + 같은 색 테두리 카드, 한쪽만 두꺼운 테두리
+- 상태 앞 장식용 점, 체크 아이콘이 줄지은 진행 단계 띠
+- 미색 바탕, 일반 카드 모서리 12px 초과
+- Tailwind 기본 `teal`·`emerald`·`indigo`·`violet` 팔레트 직접 사용 (`bg-teal-600` 등) — 반드시 위 토큰 클래스만
+- 12px 이하 글씨, 단어 중간 줄바꿈
