@@ -66,6 +66,7 @@ lib/
 docs/
   setup.md                  # 개발 환경 세팅 절차
   data-schema.md            # 시트 구조 (확정 후 작성)
+  tasks.md                  # ★ 누가 무엇을 언제까지 + 화면↔백엔드 약속 (/api/sheets, /api/chat)
 ```
 
 ## 6. 에이전트 도구 목록 (초안 — 태해가 구현하며 확정)
@@ -80,6 +81,7 @@ docs/
 | `closeRound` | 회차 마감 → 새 탭 생성 | ⑤ |
 
 ## 7. 작업 규칙
+- **할 일과 API 약속은 `docs/tasks.md`를 본다.** 항목을 끝내면 같은 PR에서 체크하고, 약속(3장)을 바꿀 때는 상대에게 먼저 알린다.
 - **UI를 만들거나 고칠 때는 `DESIGN.md`를 기준으로 한다.** Tailwind 기본 색 팔레트(teal, emerald, indigo 등)·임의 hex·새 글꼴을 쓰지 말고 토큰 클래스만 쓴다. 디자인 규칙 자체를 바꿀 때는 `DESIGN.md`와 `app/globals.css`를 같이 고친다.
 - `main`에 직접 push 금지 → `feat/기능명` 브랜치 → PR → 합치기
 - `lib/types.ts` 변경은 상대에게 먼저 알리고 PR 설명에 적기
