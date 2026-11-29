@@ -1,15 +1,21 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { Bell, ChevronsUpDown, FolderOpen, House, Search } from "lucide-react";
 import type { ClubSnapshot, Member } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+/** 오른쪽 패널에 무엇을 보여 줄지 (문서함은 아직 없음) */
+export type ClubView = "home" | "inbox";
+
 interface SidebarProps {
   snapshot: ClubSnapshot;
   me: Member | undefined;
+  view: ClubView;
+  onViewChange: (view: ClubView) => void;
 }
 
 /** DESIGN.md 5장: 동아리 전환 → 검색 → 홈·알림함·문서함 → 연결된 시트 → 내 이름·권한 */
-export function Sidebar({ snapshot, me }: SidebarProps) {
+export function Sidebar({ snapshot, me, view, onViewChange }: SidebarProps) {
   const unread = snapshot.notifications.filter((n) => !n.read && n.to === me?.name).length;
   const sheets = [...snapshot.boards.map((b) => b.sheet), ...(snapshot.room ? [snapshot.room.sheet] : [])];
 
@@ -39,10 +45,17 @@ export function Sidebar({ snapshot, me }: SidebarProps) {
 
         <nav aria-label="주 메뉴" className="mt-4 px-3">
           <ul className="flex flex-col gap-0.5">
-            <NavItem icon={<House className="size-4" aria-hidden />} label="홈" selected />
+            <NavItem
+              icon={<House className="size-4" aria-hidden />}
+              label="홈"
+              selected={view === "home"}
+              onClick={() => onViewChange("home")}
+            />
             <NavItem
               icon={<Bell className="size-4" aria-hidden />}
               label="알림함"
+              selected={view === "inbox"}
+              onClick={() => onViewChange("inbox")}
               count={unread || undefined}
             />
             <NavItem icon={<FolderOpen className="size-4" aria-hidden />} label="문서함" />
@@ -66,17 +79,26 @@ export function Sidebar({ snapshot, me }: SidebarProps) {
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-line px-5 py-4">
-        {me ? (
-          <>
-            <p className="text-[15px] font-[650] whitespace-nowrap text-ink">{me.name}</p>
-            <p className="text-[13px] leading-[18px] text-ink-muted">
-              {me.position ? `${me.permission} · ${me.position}` : me.permission}
-            </p>
-          </>
-        ) : (
-          <p className="text-[13px] leading-[18px] text-ink-muted">로그인한 계정이 없어요</p>
-        )}
+      {/* 내 이름을 누르면 계정 선택 화면으로 (시연용 계정 바꾸기) */}
+      <div className="shrink-0 border-t border-line px-3 py-3">
+        <Link
+          href="/"
+          title="다른 계정으로 바꾸기"
+          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-hover"
+        >
+          {me ? (
+            <span className="min-w-0">
+              <span className="block text-[15px] font-[650] whitespace-nowrap text-ink">{me.name}</span>
+              <span className="block text-[13px] leading-[18px] text-ink-muted">
+                {me.position ? `${me.permission} · ${me.position}` : me.permission}
+              </span>
+            </span>
+          ) : (
+            <span className="text-[13px] leading-[18px] text-ink-muted">계정을 골라 주세요</span>
+          )}
+          <ChevronsUpDown className="size-4 shrink-0 text-ink-muted" aria-hidden />
+          <span className="sr-only">다른 계정으로 바꾸기</span>
+        </Link>
       </div>
     </aside>
   );
@@ -87,17 +109,20 @@ function NavItem({
   label,
   selected = false,
   count,
+  onClick,
 }: {
   icon: ReactNode;
   label: string;
   selected?: boolean;
   count?: number;
+  onClick?: () => void;
 }) {
   return (
     <li>
       <button
         type="button"
         aria-current={selected ? "page" : undefined}
+        onClick={onClick}
         className={cn(
           "flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-sm whitespace-nowrap",
           selected ? "bg-hover font-[650] text-ink" : "text-ink-secondary hover:bg-hover",

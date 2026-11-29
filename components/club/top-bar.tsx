@@ -8,16 +8,18 @@ interface TopBarProps {
   fetchedAt: string | null;
   /** 지금 보고 있는 시트의 구글 시트 ID. 비어 있으면 버튼을 끈다 */
   sheetId: string | null;
+  /** 알림함처럼 시트가 아닌 화면에서는 "구글 시트에서 열기"를 숨긴다 */
+  showSheetLink?: boolean;
 }
 
 /** DESIGN.md 5장: 높이 56px, 제목 + "N초 전 동기화" + "구글 시트에서 열기" */
-export function TopBar({ title, fetchedAt, sheetId }: TopBarProps) {
+export function TopBar({ title, fetchedAt, sheetId, showSheetLink = true }: TopBarProps) {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line px-8">
       <h1 className="truncate text-xl leading-7 font-[750] tracking-[-0.02em] text-ink">{title}</h1>
       <div className="flex items-center gap-3">
         <SyncLabel fetchedAt={fetchedAt} />
-        {sheetId ? (
+        {!showSheetLink ? null : sheetId ? (
           <a
             href={`https://docs.google.com/spreadsheets/d/${sheetId}/edit`}
             target="_blank"
