@@ -1,0 +1,46 @@
+import type { AgentAction } from "@/lib/types";
+
+/**
+ * 채팅 화면이 쓰는 메시지 모양.
+ *
+ * AI SDK UIMessage(`{ id, role, parts }`)와 같은 뼈대로 두었다.
+ * useChat(/api/chat)으로 바꿀 때는 `tool-*` part 의 output(AgentAction)을
+ * 아래 `action` part 로 바꿔 주는 변환만 있으면 화면은 그대로 쓸 수 있다.
+ */
+
+export type ChatRole = "user" | "assistant";
+
+/** "ready" 입력 가능 / "submitted" 답 기다리는 중 (useChat status 와 같은 이름) */
+export type ChatStatus = "ready" | "submitted" | "streaming" | "error";
+
+/** 시트를 바꾸기 전 확인 카드의 진행 상태 */
+export type ProposalState = "pending" | "applying" | "applied" | "dismissed";
+
+/**
+ * 에이전트가 시트를 바꾸자고 제안한 내용 (AgentActionCard 한 장).
+ * 실제로 시트에 반영될 내용은 `action`(AgentAction) 하나에 다 들어 있고,
+ * 나머지는 카드에 보여 줄 설명 문구다.
+ */
+export interface ActionProposal {
+  id: string;
+  action: AgentAction;
+  /** 카드 맨 위 요약 줄. `**굵게**` 표시 가능 — "찬양 배치표에서 **대체 가능한 2명**을 비교했어요" */
+  overview: string;
+  /** "과정 보기"를 펼치면 보이는 단계 */
+  steps: string[];
+  /** 카드 질문 — "12/8 찬양 싱어 1을 오은솔로 바꿀까요?" */
+  question: string;
+  /** 맥락 한 줄 — "한별빛이 12/8 찬양에 못 온다고 했어요." */
+  context: string;
+}
+
+export type ChatPart =
+  /** 본문 글자. `**굵게**`와 줄바꿈 표시 가능 */
+  | { type: "text"; text: string }
+  | { type: "action"; proposal: ActionProposal; state: ProposalState };
+
+export interface ChatMessage {
+  id: string;
+  role: ChatRole;
+  parts: ChatPart[];
+}

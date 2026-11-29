@@ -12,10 +12,23 @@ export interface DutyTableColumn {
   current?: boolean;
 }
 
+/**
+ * 에이전트가 방금 바꾼 칸의 단계 (시간 진행은 부모가 관리)
+ * - swap: 이전 이름 취소선 → 0.4초 뒤 이전 이름은 위로 사라지고 새 이름이 아래에서 올라옴 (약 0.75초)
+ * - on:   bg-jade-50 + 안쪽 비취 테두리로 3초 강조. 이 단계가 끝나면 0.6초에 걸쳐 원래대로
+ */
+export type CellChangePhase = "swap" | "on";
+
+export interface DutyTableCellChange {
+  phase: CellChangePhase;
+  /** 바뀌기 전 값 (null = 빈칸) */
+  before: string | null;
+}
+
 export interface DutyTableCell {
   value: string | null;
-  /** 에이전트가 방금 바꾼 칸 (3초 강조는 부모가 켜고 끔) */
-  changed?: boolean;
+  /** 에이전트가 방금 바꾼 칸 */
+  change?: DutyTableCellChange;
   /** 아래로 합칠 칸 수 (타임테이블에서 같은 사람이 연속된 칸) */
   rowSpan?: number;
   /** 위 칸의 rowSpan 에 덮인 칸 — 그리지 않음 */
@@ -102,20 +115,31 @@ export function DutyTable({
               </th>
               {row.cells.map((cell, i) =>
                 cell.covered ? null : blocks && cell.value ? (
-                  <BlockCell key={columns[i]?.key ?? i} cell={cell} name={cell.value} />
+                  <BlockCell
+                    key={columns[i]?.key ?? i}
+                    cell={cell}
+                    name={cell.value}
+                    emptyLabel={emptyLabel}
+                  />
                 ) : (
                   <td
                     key={columns[i]?.key ?? i}
+                    data-changed={cell.change ? "" : undefined}
                     rowSpan={cell.rowSpan && cell.rowSpan > 1 ? cell.rowSpan : undefined}
                     className={cn(
                       cellPad,
-                      "text-[15px] leading-[23px] whitespace-nowrap transition-colors duration-500",
+                      "text-[15px] leading-[23px] whitespace-nowrap",
+                      CHANGE_RING,
                       cell.rowSpan && cell.rowSpan > 1 && "align-top",
                       cell.value ? "font-[650] text-ink" : "font-[450] text-ink-muted",
-                      cell.changed && "bg-jade-50 font-bold text-jade-800",
+                      cell.change?.phase === "on" ? CHANGE_ON : CHANGE_OFF,
                     )}
                   >
-                    {cell.value ?? emptyLabel}
+                    <CellText
+                      text={cell.value ?? emptyLabel}
+                      change={cell.change}
+                      emptyLabel={emptyLabel}
+                    />
                   </td>
                 ),
               )}
@@ -132,30 +156,39 @@ export function DutyTable({
  * rowSpan 으로 합친 칸의 너비·높이를 다 덮는다. 색 바탕·테두리 없이 bg-surface-muted 만.
  * 열 너비는 table-fixed(fixedLayout)가 정하므로 블록은 칸에 맞춰 넘치는 글자를 자른다.
  */
-function BlockCell({ cell, name }: { cell: DutyTableCell; name: string }) {
+function BlockCell({
+  cell,
+  name,
+  emptyLabel,
+}: {
+  cell: DutyTableCell;
+  name: string;
+  emptyLabel: string;
+}) {
   const span = cell.rowSpan && cell.rowSpan > 1 ? cell.rowSpan : undefined;
+  const on = cell.change?.phase === "on";
 
   return (
-    <td rowSpan={span} className="relative p-0.5 align-top">
+    <td
+      rowSpan={span}
+      data-changed={cell.change ? "" : undefined}
+      className="relative p-0.5 align-top"
+    >
       <div
         className={cn(
-          "absolute inset-0.5 overflow-hidden rounded-md px-2 py-1.5 transition-colors duration-500",
-          cell.changed ? "bg-jade-50 text-jade-800" : "bg-surface-muted text-ink",
+          "absolute inset-0.5 overflow-hidden rounded-md px-2 py-1.5",
+          CHANGE_RING,
+          on ? CHANGE_ON : cn("bg-surface-muted font-[650] text-ink", CHANGE_OFF),
         )}
       >
-        <span
-          className={cn(
-            "block truncate text-sm leading-5 whitespace-nowrap",
-            cell.changed ? "font-bold" : "font-[650]",
-          )}
-        >
-          {name}
+        <span className="block truncate text-sm leading-5 whitespace-nowrap">
+          <CellText text={name} change={cell.change} emptyLabel={emptyLabel} />
         </span>
         {cell.detail && (
           <span
             className={cn(
-              "block truncate text-[13px] leading-[18px] whitespace-nowrap",
-              cell.changed ? "text-jade-800" : "text-ink-secondary",
+              "block truncate text-[13px] leading-[18px] font-[450] whitespace-nowrap",
+              on ? "text-jade-800" : "text-ink-secondary",
             )}
           >
             {cell.detail}
@@ -163,5 +196,44 @@ function BlockCell({ cell, name }: { cell: DutyTableCell; name: string }) {
         )}
       </div>
     </td>
+  );
+}
+
+/* ------------------------------------------------- 바뀐 칸 표현 (DESIGN.md 6장) */
+
+/** 모든 칸에 투명한 안쪽 테두리를 깔아 두고 색만 바꿔서, 강조가 꺼질 때도 테두리가 0.6초에 걸쳐 사라지게 한다 */
+const CHANGE_RING = "ring-[1.5px] ring-inset ring-transparent";
+/** 강조 중 — 켜질 때는 바로 (transition 없음). NameChip "들어옴"과 같은 비취 테두리 */
+const CHANGE_ON = "bg-jade-50 font-bold text-jade-800 ring-jade-600 transition-none";
+/** 평소 — 강조가 꺼질 때 0.6초에 걸쳐 원래대로 */
+const CHANGE_OFF =
+  "transition-[background-color,color,box-shadow] duration-600 ease-out";
+
+/**
+ * 칸 안의 글자. swap 단계에서는 이전 값과 새 값을 같은 자리에 겹쳐 놓고 위아래로 바꾼다.
+ * inline-grid + overflow-hidden 이라 칸 높이는 한 줄 그대로이고, 너비는 둘 중 긴 쪽에 맞춰 흔들리지 않는다.
+ * prefers-reduced-motion 이면 이전 값은 숨기고 새 값만 움직임 없이 보여 준다.
+ */
+function CellText({
+  text,
+  change,
+  emptyLabel,
+}: {
+  text: string;
+  change?: DutyTableCellChange;
+  emptyLabel: string;
+}) {
+  if (change?.phase !== "swap") return <>{text}</>;
+
+  return (
+    <span className="inline-grid overflow-hidden align-top">
+      <span
+        aria-hidden
+        className="font-[650] text-ink-muted line-through [grid-area:1/1] animate-cell-out motion-reduce:hidden"
+      >
+        {change.before ?? emptyLabel}
+      </span>
+      <span className="[grid-area:1/1] animate-cell-in motion-reduce:animate-none">{text}</span>
+    </span>
   );
 }

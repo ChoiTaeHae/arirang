@@ -78,6 +78,44 @@
   --radius-xl: 10px;
 }
 
+/*
+ * 바뀐 칸 애니메이션 (DESIGN.md 6장 DutyTable) — animate-cell-out / animate-cell-in
+ * 0~0.4초: 이전 이름 취소선만 → 0.4초부터 0.35초 동안 이전 이름은 위로, 새 이름은 아래에서 올라옴
+ * 두 이름이 같은 자리에서 반투명으로 겹쳐 보이지 않도록, 이전 이름은 움직임 60% 지점까지 다 사라지고
+ * 새 이름은 40% 지점부터 나타난다 (위치 이동 자체는 0.35초 ease-out 그대로)
+ */
+@theme {
+  --animate-cell-out: cell-out 0.35s ease-out 0.4s both;
+  --animate-cell-in: cell-in 0.35s ease-out 0.4s both;
+
+  @keyframes cell-out {
+    0% {
+      transform: translateY(0);
+      opacity: 1;
+    }
+    60% {
+      opacity: 0;
+    }
+    100% {
+      transform: translateY(-18px);
+      opacity: 0;
+    }
+  }
+  @keyframes cell-in {
+    0% {
+      transform: translateY(18px);
+      opacity: 0;
+    }
+    40% {
+      opacity: 0;
+    }
+    100% {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+}
+
 :root {
   /* ---- 아리랑 토큰 (DESIGN.md 「색」 표와 같은 값) ---- */
   --canvas: #ffffff;

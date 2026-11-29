@@ -22,9 +22,9 @@
 | hover, 선택된 사이드바 항목 | `bg-hover` | #ececee | 선택 항목 글자는 `text-ink font-[650]` |
 | 선 | `border-line` / `border-line-strong` | #e6e6e9 / #d4d4d8 | 입력창·칩 외곽은 strong |
 | 글자 | `text-ink` / `text-ink-secondary` / `text-ink-muted` | #1c1c1e / #5b5b61 / #6b6b71 | 투명도로 회색 만들지 않기 |
-| 일반 주요 버튼 | `bg-fill-primary text-on-primary shadow-press` | #1c1c1e | 로그인, 저장. 화면당 1개 |
-| 에이전트 실행 버튼 | `bg-jade-600 hover:bg-jade-800 text-on-primary shadow-press` | #386652 | 변경하고 알림 보내기, 전송 |
-| 방금 바뀐 칸 | `bg-jade-50 text-jade-800 font-bold` | #eef8f3 | 3초 뒤 원래대로. 다른 뜻으로 쓰지 않기 |
+| 일반 주요 버튼 | `bg-fill-primary text-on-primary shadow-press` | #1c1c1e | 로그인, 저장, 채팅 전송. 화면당 1개(채팅 전송은 예외) |
+| 에이전트 실행 버튼 | `bg-jade-600 hover:bg-jade-800 text-on-primary shadow-press` | #386652 | 변경하고 알림 보내기. **에이전트 실행 전용** |
+| 방금 바뀐 칸 | `bg-jade-50 text-jade-800 font-bold` + `ring-[1.5px] ring-inset ring-jade-600` | #eef8f3 | 3초 뒤 0.6초에 걸쳐 원래대로(6장 DutyTable). 다른 뜻으로 쓰지 않기 |
 | 포커스 | (전역) `outline 2px jade-400` | #76a48f | globals.css에 이미 적용 |
 | 카테고리 글자 | `text-praise` 찬양 · `text-morning` 아침묵상 · `text-room` 동방 · `text-notice` 알림 | | **바탕색으로 깔지 않기** |
 | 오류 | `text-danger` / `bg-danger-bg` | #b42318 / #fdecea | |
@@ -55,7 +55,9 @@
 **Button**
 - 채워진 버튼 = 단색 + `shadow-press`(아래 2px). 높이 38~44px, `rounded-md`, 14px 650. **그라데이션·광택 금지.**
 - 보조 동작(다른 사람 고르기, 취소) = 테두리·배경 없는 텍스트 버튼 `text-ink-secondary`, hover 때만 `bg-hover`.
-- 빠른 명령(채팅 입력창 위) = 흰 바탕 + `ring-1 ring-line-strong` 알약, 13px 650.
+- 비활성 버튼은 투명도(opacity)로 흐리게 하지 않는다. 배경 없이 `text-ink-muted`.
+- 채팅 전송 = 일반 주요 버튼(`bg-fill-primary` + `shadow-press`). 입력이 비면 배경 없이 `text-ink-muted`.
+- 빠른 명령(채팅 입력창 위) = 흰 바탕 + `ring-1 ring-line-strong` 알약, 13px 650. 한 줄(`flex-nowrap`), 넘치면 가로 스크롤(스크롤바 숨김).
 
 **NameChip** (사람 표시. 아바타 만들지 않기)
 - 기본: `h-[30px] px-3 rounded-full ring-1 ring-inset ring-line-strong text-ink text-sm font-[650]`
@@ -71,7 +73,11 @@
 **DutyTable** (배치표: 역할 × 날짜)
 - 외곽 `shadow-card rounded-lg`, 머리글 `bg-surface-muted text-[13px] font-[650] text-ink-secondary`, 이번 주 열 머리글만 `text-ink font-bold`.
 - 가로선만. 세로선·줄무늬 없음. 역할 14px `text-ink-secondary`, 이름 15px 650, 빈칸 "미배치" `text-ink-muted`.
-- 바뀐 칸 `bg-jade-50 text-jade-800 font-bold`, 3초 뒤 원래대로. 동방 타임테이블(시간 × 요일)도 같은 규칙.
+- **바뀐 칸** (동방 타임테이블 블록도 같은 규칙, 칸 높이는 바뀌지 않게 `overflow-hidden`):
+  1. 이름 바뀜 약 0.75초: 이전 이름 취소선 + `text-ink-muted` → 0.4초 뒤 이전 이름은 위로 18px 올라가며 사라지고, 새 이름은 아래 18px에서 올라옴(0.35초 ease-out, `animate-cell-out` / `animate-cell-in`).
+  2. 강조 3초: `bg-jade-50 text-jade-800 font-bold` + `ring-[1.5px] ring-inset ring-jade-600`(NameChip "들어옴"과 같은 표현). 이후 0.6초에 걸쳐 원래대로.
+  3. 바뀐 시트 탭으로 자동 전환하고 바뀐 칸이 보이게 스크롤.
+  4. `prefers-reduced-motion`이면 움직임 없이 색 강조만.
 
 **WeekAgenda** (첫 화면 이번 주 일정)
 - 흰 패널 `shadow-card rounded-lg p-6`. 날짜 머리줄 13px 700(오늘만 `text-ink` + "오늘").

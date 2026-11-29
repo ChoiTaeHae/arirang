@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import type { Category, ClubSnapshot, DutyBoard, RoomWeek } from "@/lib/types";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import type { Category, ChangedCell, ClubSnapshot, DutyBoard, RoomWeek } from "@/lib/types";
+import { isDutyCell } from "@/lib/changed-cells";
 import {
   formatMonthDay,
   formatShortDate,
@@ -13,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   DutyTable,
+  type CellChangePhase,
   type DutyTableCell,
   type DutyTableColumn,
   type DutyTableRow,
@@ -25,11 +27,36 @@ interface SheetPanelProps {
   snapshot: ClubSnapshot;
   activeTab: Category;
   onTabChange: (tab: Category) => void;
+  /** 에이전트가 방금 바꾼 칸과 강조 단계 (시간 진행은 부모가 관리) */
+  highlight?: CellHighlight | null;
 }
 
-export function SheetPanel({ snapshot, activeTab, onTabChange }: SheetPanelProps) {
+/** 바뀐 칸 강조 한 번. id 가 바뀔 때마다 그 칸이 보이게 스크롤한다 */
+export interface CellHighlight {
+  id: number;
+  cells: ChangedCell[];
+  phase: CellChangePhase;
+}
+
+export function SheetPanel({
+  snapshot,
+  activeTab,
+  onTabChange,
+  highlight = null,
+}: SheetPanelProps) {
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const tabPanelRef = useRef<HTMLDivElement>(null);
   const today = referenceDate(snapshot.settings.demoDate);
+
+  // 새 강조가 시작되면 (부모가 탭을 바꾼 뒤) 바뀐 칸이 보이게 스크롤
+  const highlightId = highlight?.id;
+  useEffect(() => {
+    if (highlightId === undefined) return;
+    const el = tabPanelRef.current?.querySelector("[data-changed]");
+    if (!el) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, [highlightId]);
 
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -78,12 +105,18 @@ export function SheetPanel({ snapshot, activeTab, onTabChange }: SheetPanelProps
       </div>
 
       <div
+        ref={tabPanelRef}
         role="tabpanel"
         id="sheet-tabpanel"
         aria-labelledby={`sheet-tab-${PANEL_TABS.indexOf(activeTab)}`}
         className="min-h-0 flex-1 overflow-y-auto px-8 py-6"
       >
-        <PanelBody snapshot={snapshot} tab={activeTab} today={today} />
+        <PanelBody
+          snapshot={snapshot}
+          tab={activeTab}
+          today={today}
+          highlight={highlight}
+        />
       </div>
     </section>
   );
@@ -93,22 +126,32 @@ function PanelBody({
   snapshot,
   tab,
   today,
+  highlight,
 }: {
   snapshot: ClubSnapshot;
   tab: Category;
   today: string;
+  highlight: CellHighlight | null;
 }) {
   if (tab === "동방") {
     if (!snapshot.room) return <EmptyNote>이번 주 동방 타임테이블이 아직 없어요.</EmptyNote>;
-    return <RoomView room={snapshot.room} today={today} />;
+    return <RoomView room={snapshot.room} today={today} highlight={highlight} />;
   }
 
   const board = snapshot.boards.find((b) => b.sheet.category === tab);
   if (!board) return <EmptyNote>{tab} 시트가 아직 연결되지 않았어요.</EmptyNote>;
-  return <BoardView board={board} today={today} />;
+  return <BoardView board={board} today={today} highlight={highlight} />;
 }
 
-function BoardView({ board, today }: { board: DutyBoard; today: string }) {
+function BoardView({
+  board,
+  today,
+  highlight,
+}: {
+  board: DutyBoard;
+  today: string;
+  highlight: CellHighlight | null;
+}) {
   const columns: DutyTableColumn[] = board.dates.map((date) => ({
     key: date,
     label: formatShortDate(date),
@@ -118,7 +161,13 @@ function BoardView({ board, today }: { board: DutyBoard; today: string }) {
   const rows: DutyTableRow[] = board.slots.map((slot) => ({
     key: `${slot.role}-${slot.seq ?? 0}`,
     label: slot.seq === null ? slot.role : `${slot.role} ${slot.seq}`,
-    cells: board.dates.map((_, i) => ({ value: slot.assignees[i] ?? null })),
+    cells: board.dates.map((date, i) => {
+      const hit = highlight?.cells.find((c) => isDutyCell(c, board.sheet.category, date, slot));
+      return {
+        value: slot.assignees[i] ?? null,
+        change: hit && highlight ? { phase: highlight.phase, before: hit.before } : undefined,
+      };
+    }),
   }));
 
   return (
@@ -134,7 +183,15 @@ function BoardView({ board, today }: { board: DutyBoard; today: string }) {
   );
 }
 
-function RoomView({ room, today }: { room: RoomWeek; today: string }) {
+function RoomView({
+  room,
+  today,
+  highlight,
+}: {
+  room: RoomWeek;
+  today: string;
+  highlight: CellHighlight | null;
+}) {
   const todayWeekday = weekdayOf(today);
 
   // 동방 타임테이블 현재 탭 = 기준일이 속한 주 (설정 `현재주차`). 요일 머리글 날짜는 그 주 월요일부터 계산
@@ -145,6 +202,17 @@ function RoomView({ room, today }: { room: RoomWeek; today: string }) {
   }));
 
   const grid = mergeRuns(room);
+  // 바뀐 칸이 합쳐진 블록 안에 있으면 블록(맨 위 칸)을 강조
+  for (const c of highlight?.cells ?? []) {
+    if (!highlight || c.category !== "동방" || !c.day || !c.time) continue;
+    let t = room.times.indexOf(c.time);
+    const d = room.days.indexOf(c.day);
+    if (t < 0 || d < 0) continue;
+    while (t > 0 && grid[t][d].covered) t--;
+    if (grid[t][d].change) continue; // 같은 블록 안 여러 칸이 바뀌어도 한 번만
+    grid[t][d] = { ...grid[t][d], change: { phase: highlight.phase, before: c.before } };
+  }
+
   const rows: DutyTableRow[] = room.times.map((time, t) => ({
     key: time,
     label: time,
