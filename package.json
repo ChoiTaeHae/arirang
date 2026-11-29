@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "compare-snapshot": "tsx scripts/compare-snapshot.ts"
+    "compare-snapshot": "tsx scripts/compare-snapshot.ts",
+    "check:tools": "tsx --tsconfig tsconfig.json scripts/check-tools.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.128",
