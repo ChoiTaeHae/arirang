@@ -84,36 +84,42 @@
  * 두 이름이 같은 자리에서 반투명으로 겹쳐 보이지 않도록, 이전 이름은 움직임 60% 지점까지 다 사라지고
  * 새 이름은 40% 지점부터 나타난다 (위치 이동 자체는 0.35초 ease-out 그대로)
  */
-@theme {
-  --animate-cell-out: cell-out 0.35s ease-out 0.4s both;
-  --animate-cell-in: cell-in 0.35s ease-out 0.4s both;
-
-  @keyframes cell-out {
-    0% {
-      transform: translateY(0);
-      opacity: 1;
-    }
-    60% {
-      opacity: 0;
-    }
-    100% {
-      transform: translateY(-18px);
-      opacity: 0;
-    }
+/*
+ * @theme 의 --animate-* 대신 일반 @keyframes + @utility 로 둔다.
+ * @theme 안에 뒀을 때 next dev(@tailwindcss/turbopack)가 animate-cell-* 와 keyframes 를 빠뜨린 채 CSS 를 내보낸 적이 있다
+ * (next build 결과엔 들어 있었음). 그러면 이전 이름(취소선)과 새 이름이 0.75초 동안 그대로 겹쳐 보인다.
+ */
+@keyframes cell-out {
+  0% {
+    transform: translateY(0);
+    opacity: 1;
   }
-  @keyframes cell-in {
-    0% {
-      transform: translateY(18px);
-      opacity: 0;
-    }
-    40% {
-      opacity: 0;
-    }
-    100% {
-      transform: translateY(0);
-      opacity: 1;
-    }
+  60% {
+    opacity: 0;
   }
+  100% {
+    transform: translateY(-18px);
+    opacity: 0;
+  }
+}
+@keyframes cell-in {
+  0% {
+    transform: translateY(18px);
+    opacity: 0;
+  }
+  40% {
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@utility animate-cell-out {
+  animation: cell-out 0.35s ease-out 0.4s both;
+}
+@utility animate-cell-in {
+  animation: cell-in 0.35s ease-out 0.4s both;
 }
 
 :root {

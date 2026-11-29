@@ -1,16 +1,16 @@
 "use client";
 
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { AgentAction, Category } from "@/lib/types";
 import { applyActions } from "@/lib/changed-cells";
-import { Sidebar } from "./sidebar";
+import { useDemoSession } from "@/lib/session";
+import { Sidebar, type ClubView } from "./sidebar";
+import { InboxPanel } from "./inbox-panel";
 import { TopBar } from "./top-bar";
 import { ChatPanel } from "./chat-panel";
 import { PANEL_TABS, SheetPanel, type CellHighlight } from "./sheet-panel";
 import { useClubSnapshot } from "./use-club-snapshot";
-
-// TODO: 시연용 로그인(DemoSession, localStorage) 붙이면 그 계정으로 바꾸기
-const FALLBACK_MEMBER_ID = "m01";
 
 /** 이전 이름 취소선 0.4초 + 바뀌는 움직임 0.35초 (globals.css animate-cell-*) */
 const SWAP_MS = 750;
@@ -19,15 +19,36 @@ const HIGHLIGHT_MS = 3000;
 
 export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) {
   const { clubId } = use(params);
+  const router = useRouter();
+  const { session, ready: sessionReady } = useDemoSession();
   const { snapshot: fetched, error } = useClubSnapshot(clubId);
   const [activeTab, setActiveTab] = useState<Category>(PANEL_TABS[0]);
+  const [view, setView] = useState<ClubView>("home");
+
+  // 시연용 로그인: 고른 계정이 없으면 계정 선택 화면으로
+  useEffect(() => {
+    if (sessionReady && !session) router.replace("/");
+  }, [sessionReady, session, router]);
 
   // 가짜 데이터에서는 시트가 실제로 안 바뀌므로, 실행한 변경을 polling 결과 위에 겹쳐 보여 준다
   const [appliedActions, setAppliedActions] = useState<AgentAction[]>([]);
-  const snapshot = useMemo(
-    () => (fetched ? applyActions(fetched, appliedActions) : null),
-    [fetched, appliedActions],
-  );
+  // 알림함을 열어 읽은 알림 — 가짜 데이터는 polling 때마다 read:false 로 돌아오므로 화면에서 겹쳐 둔다
+  // TODO: /api 가 생기면 알림함 시트의 `읽음` 칸도 같이 갱신
+  const [readIds, setReadIds] = useState<ReadonlySet<string>>(() => new Set());
+  // 이번에 알림함을 열 때 읽지 않았던 알림 — 열어 둔 동안은 굵게 보여서 무엇이 새로 왔는지 알 수 있게
+  const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  const snapshot = useMemo(() => {
+    if (!fetched) return null;
+    const applied = applyActions(fetched, appliedActions);
+    if (readIds.size === 0) return applied;
+    return {
+      ...applied,
+      notifications: applied.notifications.map((n) =>
+        readIds.has(n.id) ? { ...n, read: true } : n,
+      ),
+    };
+  }, [fetched, appliedActions, readIds]);
 
   // 바뀐 칸 강조: swap(이름 바뀜, 0.75초) → on(3초) → 끝(0.6초에 걸쳐 원래대로, CSS)
   const [highlight, setHighlight] = useState<CellHighlight | null>(null);
@@ -40,11 +61,22 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
 
   const handleActionApplied = useCallback(
     (action: AgentAction) => {
-      setAppliedActions((prev) => [...prev, action]);
+      // 알림의 보낸 시각 = 실제로 "변경하고 알림 보내기"를 누른 때
+      const sentAt = new Date().toISOString();
+      const stamped = {
+        ...action,
+        notifications: action.notifications.map((n) => ({
+          ...n,
+          createdAt: sentAt,
+        })),
+      };
+      setAppliedActions((prev) => [...prev, stamped]);
       const cells = action.changedCells;
       if (cells.length === 0) return;
 
-      // 바뀐 시트 탭으로 전환 → SheetPanel 이 바뀐 칸으로 스크롤
+      // 바뀐 시트 탭으로 전환 → SheetPanel 이 바뀐 칸으로 스크롤 (알림함을 보고 있었어도 시트로)
+      setView("home");
+      setFreshIds(new Set());
       setActiveTab(cells[0].category);
       clearHighlightTimers();
 
@@ -65,17 +97,34 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
     [clearHighlightTimers],
   );
 
-  if (!snapshot) {
+  if (!snapshot || !session) {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
         <p className={error ? "text-[15px] text-danger" : "text-[15px] text-ink-secondary"}>
-          {error ?? "시트를 불러오는 중이에요."}
+          {error ??
+            (session || !sessionReady
+              ? "시트를 불러오는 중이에요."
+              : "계정 선택 화면으로 이동하고 있어요.")}
         </p>
       </div>
     );
   }
 
-  const me = snapshot.members.find((m) => m.id === FALLBACK_MEMBER_ID);
+  const me = snapshot.members.find((m) => m.id === session.memberId);
+  const myName = me?.name ?? session.name;
+  const myNotifications = snapshot.notifications.filter((n) => n.to === myName);
+
+  /** 알림함을 열면 내 알림을 모두 읽음으로. 다른 화면으로 나가면 굵은 표시도 끝 */
+  function changeView(next: ClubView) {
+    if (next === "inbox" && view !== "inbox") {
+      const unread = myNotifications.filter((n) => !n.read).map((n) => n.id);
+      setFreshIds(new Set(unread));
+      if (unread.length > 0) setReadIds((prev) => new Set([...prev, ...unread]));
+    } else if (next !== "inbox") {
+      setFreshIds(new Set());
+    }
+    setView(next);
+  }
   const activeSheet =
     activeTab === "동방"
       ? snapshot.room?.sheet
@@ -83,13 +132,14 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
 
   return (
     <div className="flex h-dvh overflow-hidden">
-      <Sidebar snapshot={snapshot} me={me} />
+      <Sidebar snapshot={snapshot} me={me} view={view} onViewChange={changeView} />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <TopBar
           title={snapshot.settings.clubName}
           fetchedAt={snapshot.fetchedAt}
           sheetId={activeSheet?.sheetId || null}
+          showSheetLink={view === "home"}
         />
 
         {error && (
@@ -108,12 +158,16 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
           </section>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <SheetPanel
-              snapshot={snapshot}
-              activeTab={activeTab}
-              onTabChange={setActiveTab}
-              highlight={highlight}
-            />
+            {view === "inbox" ? (
+              <InboxPanel notifications={myNotifications} unreadIds={freshIds} />
+            ) : (
+              <SheetPanel
+                snapshot={snapshot}
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
+                highlight={highlight}
+              />
+            )}
           </div>
         </div>
       </div>

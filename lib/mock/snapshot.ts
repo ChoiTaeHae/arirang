@@ -226,6 +226,18 @@ export const mockSnapshot: ClubSnapshot = {
       description: "동아리방 순모임 예약표",
     },
   ],
-  notifications: [], // seed 알림함은 머리글만 있음
+  // seed 알림함은 머리글만 있음. 알림함 화면 시연용으로 1건만 넣어 둠
+  // (같은 사람·같은 날 여러 역할은 알림 1건으로 묶는다 — createNotifications 규칙)
+  notifications: [
+    {
+      id: "mock-n-seodoam-2026-12-08",
+      to: "서도담",
+      content: "서도담님, 12/8(화) 아침묵상 인도와 찬양 싱어 2를 맡아 주세요.",
+      category: "아침묵상",
+      date: "2026-12-08",
+      createdAt: "2026-12-05T20:00:00+09:00",
+      read: false,
+    },
+  ],
   fetchedAt: "2026-12-08T09:00:00+09:00",
 };
