@@ -215,7 +215,6 @@ export const mockSnapshot: ClubSnapshot = {
   settings: {
     clubName: "빛소리",
     currentWeek: "12월 2주차",
-    worshipDay: "화",
     demoDate: "2026-12-08",
   },
   members,

@@ -4,13 +4,14 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AgentAction, Category } from "@/lib/types";
 import { applyActions } from "@/lib/changed-cells";
+import { sheetOf } from "@/lib/linked-sheets";
 import { useDemoSession } from "@/lib/session";
 import { USE_MOCK } from "@/lib/snapshot";
 import { Sidebar, type ClubView } from "./sidebar";
 import { InboxPanel } from "./inbox-panel";
 import { TopBar } from "./top-bar";
 import { ChatPanel } from "./chat-panel";
-import { PANEL_TABS, SheetPanel, type CellHighlight } from "./sheet-panel";
+import { resolveTab, SheetPanel, type CellHighlight } from "./sheet-panel";
 import { useClubSnapshot } from "./use-club-snapshot";
 
 /** 이전 이름 취소선 0.4초 + 바뀌는 움직임 0.35초 (globals.css animate-cell-*) */
@@ -23,7 +24,8 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
   const router = useRouter();
   const { session, ready: sessionReady } = useDemoSession();
   const { snapshot: fetched, error, refresh } = useClubSnapshot(clubId);
-  const [activeTab, setActiveTab] = useState<Category>(PANEL_TABS[0]);
+  // 고른 탭(시트 짧은 이름). null = 아직 안 고름 → 첫 번째 연결된 시트 (resolveTab)
+  const [pickedTab, setPickedTab] = useState<Category | null>(null);
   const [view, setView] = useState<ClubView>("home");
 
   // 시연용 로그인: 고른 계정이 없으면 계정 선택 화면으로
@@ -86,7 +88,7 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
       // 바뀐 시트 탭으로 전환 → SheetPanel 이 바뀐 칸으로 스크롤 (알림함을 보고 있었어도 시트로)
       setView("home");
       setFreshIds(new Set());
-      setActiveTab(cells[0].category);
+      setPickedTab(cells[0].category);
       clearHighlightTimers();
 
       // 움직임 줄이기 설정이면 이름 바뀌는 애니메이션 없이 색 강조만
@@ -134,10 +136,8 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
     }
     setView(next);
   }
-  const activeSheet =
-    activeTab === "동방"
-      ? snapshot.room?.sheet
-      : snapshot.boards.find((b) => b.sheet.category === activeTab)?.sheet;
+  const activeTab = resolveTab(snapshot, pickedTab);
+  const activeSheet = activeTab === null ? undefined : sheetOf(snapshot, activeTab);
 
   return (
     <div className="flex h-dvh overflow-hidden">
@@ -173,7 +173,7 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
               <SheetPanel
                 snapshot={snapshot}
                 activeTab={activeTab}
-                onTabChange={setActiveTab}
+                onTabChange={setPickedTab}
                 highlight={highlight}
               />
             )}

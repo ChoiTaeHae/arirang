@@ -11,9 +11,12 @@
 export const PERMISSIONS = ["임원", "부원"] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
-/** 연결된 시트 `관련` 값 = 알림함 `관련` 값 */
-export const CATEGORIES = ["찬양", "아침묵상", "동방"] as const;
-export type Category = (typeof CATEGORIES)[number];
+/**
+ * 시트 짧은 이름 = 연결된 시트 `관련` 열 값 (예: "찬양"). 고정 목록이 없다 — 연결된 시트에 적힌 값이 곧 목록.
+ * 화면 탭 이름·알림함 `관련`·도구 인자(category)에 같은 값을 쓴다.
+ * 시트를 종류로 구분할 때는 이 값이 아니라 LinkedSheet.kind 를 본다 (tasks.md 0장 4).
+ */
+export type Category = string;
 
 /** 연결된 시트 `종류` → 어떤 파서로 읽을지 */
 export const SHEET_KINDS = ["배치표", "날짜목록", "타임테이블"] as const;
@@ -46,7 +49,7 @@ export interface Member {
 
 /** 탭 `연결된 시트` */
 export interface LinkedSheet {
-  name: string; // "찬양팀 섬김" — 화면 탭 이름
+  name: string; // "찬양팀 섬김" — 시트 전체 이름 (패널 제목). 탭 이름은 category
   kind: SheetKind;
   mode: ChangeMode; // 변경 방식
   sheetId: string;
@@ -77,7 +80,6 @@ export interface ClubSettings {
   clubName: string; // "빛소리"
   /** "12월 2주차" — v0.4부터 설정 탭이 아니라 동방 타임테이블 G1에서 채움 (= RoomWeek.label). 없으면 "" */
   currentWeek: string;
-  worshipDay: Weekday; // "화"
   /** "이번 주" 계산 기준일. 없으면 오늘 날짜 */
   demoDate: DateString | null;
 }
