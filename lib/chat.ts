@@ -1,4 +1,4 @@
-import type { AgentAction } from "@/lib/types";
+import type { AgentAction, ClubDoc } from "@/lib/types";
 
 /**
  * 채팅 화면이 쓰는 메시지 모양.
@@ -62,7 +62,9 @@ export type ChatPart =
        * 카드가 스냅샷 swaps 에서 이 요청의 상태를 찾아 "…의 답을 기다리는 중" → 결과 글자로 바꾼다 (tasks.md 3.5)
        */
       requestId?: string;
-    };
+    }
+  /** searchDocs 가 찾은 문서 — 답 아래에 문서 줄(DocRow) 목록으로 그린다 (DESIGN.md 6장, S6) */
+  | { type: "docs"; docs: ClubDoc[] };
 
 export interface ChatMessage {
   id: string;

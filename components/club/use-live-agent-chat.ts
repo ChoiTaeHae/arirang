@@ -11,7 +11,7 @@ import {
   type ChatStatus,
   type ProposalState,
 } from "@/lib/chat";
-import type { AgentAction, ClubSnapshot, SwapRequest } from "@/lib/types";
+import type { AgentAction, ClubDoc, ClubSnapshot, SwapRequest } from "@/lib/types";
 import type { AgentChat, UseAgentChatOptions } from "./use-agent-chat";
 import { chatStorageKey, loadChat, useSaveChat } from "./chat-storage";
 
@@ -21,6 +21,8 @@ import { chatStorageKey, loadChat, useSaveChat } from "./chat-storage";
  * - 제안 도구 part(`tool-listCandidates` 등)가 output-available 이면:
  *   output 이 ActionProposal → 확인 카드, { ok: false, reason } → 글자.
  *   조회 도구(getDuties, findMember)는 그리지 않는다 (LLM 이 글로 답함).
+ * - `tool-searchDocs` 가 output-available 이면: ok → 문서 줄 목록(docs part, 답 글자 아래),
+ *   ok:false → reason + suggestions(문서 제목)를 글자로.
  * - 확인 결과 한 줄, 오류 안내처럼 LLM 을 거치지 않은 아리랑 답은 화면에만 끼워 넣는다
  *   (useChat 기록에 넣지 않으므로 다음 요청 때 LLM 에 보내지 않음).
  */
@@ -285,9 +287,19 @@ function toChatMessage(
   if (message.role === "system") return null;
   const parts: ChatPart[] = [];
 
+  // 찾은 문서는 아리랑 답("○○를 찾았어요.") 아래에 오도록 모아 두었다가 맨 끝에
+  const docParts: ChatPart[] = [];
+
   for (const part of message.parts) {
     if (part.type === "text") {
       if (part.text.trim()) parts.push({ type: "text", text: part.text });
+      continue;
+    }
+    if (part.type === "tool-searchDocs") {
+      const tool = part as { state?: string; output?: unknown };
+      if (tool.state !== "output-available") continue;
+      const docPart = toDocsPart(tool.output);
+      if (docPart) docParts.push(docPart);
       continue;
     }
     if (!PROPOSAL_TOOLS.has(part.type)) continue;
@@ -307,8 +319,27 @@ function toChatMessage(
     }
   }
 
+  parts.push(...docParts);
   if (parts.length === 0) return null;
   return { id: message.id, role: message.role, parts };
+}
+
+/** searchDocs 결과 (lib/agent/tools/docs.ts SearchDocsResult) → 문서 줄 목록 또는 글자 */
+function toDocsPart(output: unknown): ChatPart | null {
+  if (!output || typeof output !== "object") return null;
+  const v = output as { ok?: unknown; docs?: unknown; reason?: unknown; suggestions?: unknown };
+  if (v.ok === true && Array.isArray(v.docs)) {
+    const docs = (v.docs as ClubDoc[]).filter((d) => d && typeof d.title === "string");
+    return docs.length > 0 ? { type: "docs", docs } : null;
+  }
+  if (v.ok === false && typeof v.reason === "string") {
+    const titles = Array.isArray(v.suggestions)
+      ? v.suggestions.filter((t): t is string => typeof t === "string")
+      : [];
+    const text = titles.length > 0 ? `${v.reason}\n문서함에 있는 문서: ${titles.join(", ")}` : v.reason;
+    return { type: "text", text };
+  }
+  return null;
 }
 
 function isProposal(value: unknown): value is ActionProposal {

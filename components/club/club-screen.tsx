@@ -10,6 +10,7 @@ import { useDemoSession } from "@/lib/session";
 import { USE_MOCK } from "@/lib/snapshot";
 import { Sidebar, type ClubView } from "./sidebar";
 import { InboxPanel } from "./inbox-panel";
+import { DocsPanel } from "./docs-panel";
 import { TopBar } from "./top-bar";
 import { ChatPanel } from "./chat-panel";
 import { resolveTab, SheetPanel, type CellHighlight } from "./sheet-panel";
@@ -212,6 +213,8 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
                 swaps={snapshot.swaps}
                 onAnswerSwap={answerSwap}
               />
+            ) : view === "docs" ? (
+              <DocsPanel docs={snapshot.docs} />
             ) : (
               <SheetPanel
                 snapshot={snapshot}

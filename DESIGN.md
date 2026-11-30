@@ -107,7 +107,19 @@
 
 **Category** (카테고리 표시는 두 방식뿐)
 - 섞인 목록(일정표, 최근 알림): 줄 맨 앞 색 글자 13px 700 `categoryTone(snapshot, category)`(= `text-cat-1` 등), 바탕 없음. 글자는 시트 짧은 이름(`관련`).
-- 문서함: 카테고리별 묶음 제목 13px 650 `text-ink-muted`, 항목엔 태그 없음.
+- 문서함: 분류별 묶음 제목 13px 650 `text-ink-muted`(순서는 `DOC_KINDS`: 서류 · 시트 · 공지), 항목엔 태그 없음. 항목은 아래 **DocRow**, 줄 아래 글자는 분류 대신 설명. 문서가 없으면 "문서함에 등록된 문서가 없어요."
+
+**DocRow** (문서 한 줄: 문서함 화면, 채팅 searchDocs 결과)
+- 한 줄 = 제목 15px 650 `text-ink` + 아래 분류 13px `text-ink-muted` · 오른쪽 "열기" 14px 650 `text-ink-secondary` + `ExternalLink` 16px.
+- **줄 전체가 새 탭 링크**(`target="_blank" rel="noopener noreferrer"`, 전체 주소는 `title`). hover `bg-hover rounded-md`.
+- 링크가 비면 "열기" 자리에 "아직 링크가 없어요"(13px `text-ink-muted`), 누를 수 없음(링크로 만들지 않음).
+- 목록은 가로선으로만 나눈다(`divide-y divide-line border-y border-line`). **줄마다 색 바탕·카드 만들지 않기.**
+- 채팅: `tool-searchDocs`가 `ok`면 아리랑 답("**입회원서**를 찾았어요." 한 문장, 주소 없음) 아래에 DocRow 목록. `ok: false`면 `reason`과 문서함 목록(`suggestions` 제목)을 글자로.
+
+**링크** (아리랑 답 글자 속 주소, `rich-text.tsx`)
+- http(s) 주소는 자동으로 링크: `text-ink underline decoration-line-strong hover:decoration-ink`, 새 탭(`target="_blank" rel="noopener noreferrer"`).
+- 화면에는 `https://`·`www.`을 뗀 도메인 + 앞부분만, 32자를 넘으면 …로 줄임. 전체 주소는 `title`. 주소 끝 문장부호(마침표·쉼표)는 링크에 넣지 않는다.
+- 비취·파란 글자로 링크를 칠하지 않는다(비취는 에이전트 실행 전용).
 - 알림함: **담당 날짜별 묶음**(제목 "12/8 (화)" 13px 650 `text-ink-muted`), 항목엔 태그 없음. 같은 날 여러 역할이 알림 1건으로 묶여 오기 때문. 항목 = 알림 문구 + 보낸 시각(캡션), 읽지 않은 알림은 문구를 `font-[650]`. 알림이 없으면 "아직 받은 알림이 없어요."
   - **교환 요청 알림** (`requestId`가 있음): 스냅샷 `swaps`에서 그 요청이 `대기`일 때만 문구 아래 오른쪽 정렬로 "거절"(텍스트 버튼) + "수락하고 바꾸기"(비취). 누른 버튼은 "처리 중…"(수락은 `bg-jade-400`), 그동안 다른 버튼은 막는다. 실행하지 못하면 사유를 버튼 아래 13px `text-danger`.
   - `대기`가 아니면 버튼 대신 "수락함 · 바뀌었어요" / "거절함" / "만료됨" / "취소됨"(13px `text-ink-muted`). **색 배지·바탕을 쓰지 않는다.** 생성 후 24시간이 지난 `대기`는 시트에 적히기 전이라도 "만료됨"으로 본다(`lib/swaps.ts`).
