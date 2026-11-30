@@ -3,10 +3,10 @@
  *
  * - 빠른 명령 3개("이번 주 담당자 알려줘" / "한별빛 12/8 찬양 못 한대" / "목요일 3시 동방 비어?")에만 답한다.
  * - 답에 나오는 사람·순번은 lib/mock/snapshot.ts(seed) 기준. 이름은 모두 가상.
- * - 진짜 에이전트에서는 후보 고르기·배치 횟수 비교를 규칙 기반 도구(reassignDuty)가 한다 (CLAUDE.md 2장).
+ * - 진짜 에이전트에서는 후보 목록을 규칙 기반 도구(listCandidates)가 만들고, 대표가 고르면 assignDuty 가 바꾼다 (CLAUDE.md 2장).
  */
 import type { ActionProposal, ChatMessage, ChatPart } from "@/lib/chat";
-import type { AgentAction, ClubSnapshot } from "@/lib/types";
+import type { AgentAction, ChangedCell, ClubSnapshot } from "@/lib/types";
 import { formatShortDate, isSameWeek, referenceDate } from "@/lib/date";
 
 /** 채팅 입력창 위 빠른 명령 */
@@ -20,27 +20,60 @@ const TARGET = { date: "2026-12-08", role: "싱어", seq: 1 } as const;
 
 /* ----------------------------------------------------- 배치 변경 제안 */
 
-function swapAction(after: string, reason: string, notice: string): AgentAction {
+const BEFORE = "한별빛";
+
+/** 바꿀 칸 하나. after = null 이면 아직 고르지 않은 상태 */
+function targetCell(after: string | null): ChangedCell {
+  return {
+    category: "찬양",
+    date: TARGET.date,
+    role: TARGET.role,
+    seq: TARGET.seq,
+    before: BEFORE,
+    after,
+  };
+}
+
+/**
+ * 후보 중에서 고르기 (tasks.md 3.3, lib/agent/tools/candidates.ts 의 candidateCard() 와 같은 문구).
+ * 후보 = 12/8 싱어 신청 ∧ 그날 자리 없음, 배치 횟수 적은 순으로 나열만 한다 (추천·미리 선택 없음).
+ */
+const proposalPick: ActionProposal = {
+  id: "p-pick",
+  overview: "찬양 시트에서 **바꿀 수 있는 2명**을 찾았어요",
+  steps: [
+    "찬양 시트에서 12/8 찬양 싱어 1이 한별빛인 것을 확인했어요.",
+    "12/8에 싱어로 신청한 사람은 오은솔, 장하늘이에요.",
+    "남은 사람의 지금까지 배치 횟수: 오은솔 0회, 장하늘 1회.",
+  ],
+  question: "12/8 찬양 싱어 1을 누구로 바꿀까요?",
+  context: "한별빛이 12/8 찬양에 못 온다고 했어요.",
+  candidates: [
+    { name: "오은솔", count: 0 },
+    { name: "장하늘", count: 1 },
+  ],
+  action: {
+    type: "assign",
+    ok: true,
+    summary: "12/8 찬양 싱어 1 바꿀 사람 고르기",
+    changedCells: [targetCell(null)],
+    notifications: [],
+  },
+};
+
+/** 대표가 고른 이름으로 실제 변경 내용을 만든다 (진짜 에이전트에서는 assignDuty). 후보가 아니면 null */
+export function mockResolveChoice(proposal: ActionProposal, name: string): AgentAction | null {
+  if (!proposal.candidates?.some((c) => c.name === name)) return null;
   return {
     type: "assign",
     ok: true,
-    summary: `12/8 찬양 싱어 1: 한별빛 → ${after}`,
-    reason,
-    changedCells: [
-      {
-        category: "찬양",
-        date: TARGET.date,
-        role: TARGET.role,
-        seq: TARGET.seq,
-        before: "한별빛",
-        after,
-      },
-    ],
+    summary: `12/8 찬양 싱어 1: ${BEFORE} → ${name}`,
+    changedCells: [targetCell(name)],
     notifications: [
       {
-        id: `mock-n-${after}-${TARGET.date}`,
-        to: after,
-        content: notice,
+        id: `mock-n-${name}-${TARGET.date}-${Date.now()}`,
+        to: name,
+        content: `${name}님, 12/8(화) 찬양 싱어 1을 맡아 주세요. ${BEFORE} 대신 들어가게 됐어요.`,
         category: "찬양",
         date: TARGET.date,
         createdAt: "2026-12-08T09:00:00+09:00",
@@ -49,41 +82,6 @@ function swapAction(after: string, reason: string, notice: string): AgentAction 
     ],
   };
 }
-
-/** 1순위 제안: 오은솔 (신청함 · 12/8 미배치 · 지금까지 배치 0회) */
-const proposalOeunsol: ActionProposal = {
-  id: "p-oeunsol",
-  overview: "찬양 배치표에서 **대체 가능한 2명**을 비교했어요",
-  steps: [
-    "찬양 배치표에서 12/8 싱어 1이 한별빛인 것을 확인했어요.",
-    "12/8에 싱어로 신청했고 그날 맡은 역할이 없는 사람을 찾았어요. 오은솔, 장하늘이에요.",
-    "지금까지 배치 횟수를 비교했어요. 오은솔 0회, 장하늘 1회예요.",
-  ],
-  question: "12/8 찬양 싱어 1을 오은솔로 바꿀까요?",
-  context: "한별빛이 12/8 찬양에 못 온다고 했어요.",
-  action: swapAction(
-    "오은솔",
-    "오은솔은 12/8에 **싱어로 신청했고** 아직 배치되지 않았어요. 지금까지 배치 **0회**로 가장 적어요.",
-    "오은솔님, 12/8(화) 찬양 싱어 1을 맡아 주세요. 한별빛 대신 들어가게 됐어요.",
-  ),
-};
-
-/** "다른 사람 고르기"를 눌렀을 때: 장하늘 (신청함 · 12/8 미배치 · 배치 1회) */
-const proposalJanghaneul: ActionProposal = {
-  id: "p-janghaneul",
-  overview: "남은 후보 **1명**을 다시 확인했어요",
-  steps: [
-    "오은솔을 빼고 12/8에 싱어로 신청한 사람을 다시 찾았어요.",
-    "장하늘은 12/8에 맡은 역할이 없어요. 지금까지 배치 1회예요.",
-  ],
-  question: "12/8 찬양 싱어 1을 장하늘로 바꿀까요?",
-  context: "오은솔 대신 다음 후보를 골랐어요.",
-  action: swapAction(
-    "장하늘",
-    "장하늘은 12/8에 **싱어로 신청했고** 그날 맡은 역할이 없어요. 지금까지 배치 **1회**예요.",
-    "장하늘님, 12/8(화) 찬양 싱어 1을 맡아 주세요. 한별빛 대신 들어가게 됐어요.",
-  ),
-};
 
 function text(t: string): ChatPart {
   return { type: "text", text: t };
@@ -98,10 +96,6 @@ function proposalParts(proposal: ActionProposal, lead: string): ChatPart[] {
     text(lead),
     { type: "action", proposal: { ...proposal, id: `${proposal.id}-${proposalSeq}` }, state: "pending" },
   ];
-}
-
-function proposedName(proposal: ActionProposal): string | null {
-  return proposal.action.changedCells[0]?.after ?? null;
 }
 
 /* ------------------------------------------------------- 처음 대화 */
@@ -122,7 +116,7 @@ export function createInitialMessages(): ChatMessage[] {
     {
       id: "init-3",
       role: "assistant",
-      parts: proposalParts(proposalOeunsol, "12/8 찬양 싱어 1을 대신할 사람을 찾았어요."),
+      parts: proposalParts(proposalPick, "12/8 찬양 싱어 1에 들어갈 수 있는 사람을 찾았어요."),
     },
   ];
 }
@@ -150,11 +144,8 @@ export function mockReply(input: string, snapshot: ClubSnapshot): ChatPart[] {
   ];
 }
 
-/** "다른 사람 고르기"를 눌렀을 때의 가짜 답 */
-export function mockChooseAnother(proposal: ActionProposal): ChatPart[] {
-  if (proposedName(proposal) === proposedName(proposalOeunsol)) {
-    return proposalParts(proposalJanghaneul, "그럼 다음 후보를 볼게요.");
-  }
+/** 단일 제안 모양 카드의 "다른 사람 고르기"를 눌렀을 때의 가짜 답 (지금 가짜 대화는 후보 모양만 씀) */
+export function mockChooseAnother(): ChatPart[] {
   return [
     text("12/8에 싱어로 신청한 사람 중에는 더 고를 사람이 없어요. 시트에서 직접 정해 주세요."),
   ];
@@ -183,7 +174,7 @@ function replyReassign(snapshot: ClubSnapshot): ChatPart[] {
       ),
     ];
   }
-  return proposalParts(proposalOeunsol, "12/8 찬양 싱어 1을 대신할 사람을 찾았어요.");
+  return proposalParts(proposalPick, "12/8 찬양 싱어 1에 들어갈 수 있는 사람을 찾았어요.");
 }
 
 /** 기준일이 속한 주의 배치표를 그대로 읽어서 정리 (가짜 답이지만 숫자는 스냅샷에서 계산) */

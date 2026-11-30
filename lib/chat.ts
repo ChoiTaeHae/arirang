@@ -32,6 +32,19 @@ export interface ActionProposal {
   question: string;
   /** 맥락 한 줄 — "한별빛이 12/8 찬양에 못 온다고 했어요." */
   context: string;
+  /**
+   * 후보 중에서 고르기 (tasks.md 3.3). 있으면 카드가 후보 목록을 그리고 대표가 한 명을 고른다.
+   * listCandidates 가 정한 순서(배치 횟수 적은 순) 그대로 보여 주고, 미리 선택하지 않는다(추천 아님).
+   * 이때 `action.changedCells[0]`은 바꿀 칸(before = 빠지는 사람, after = null)만 알려 주고,
+   * 실제 변경 내용은 고른 이름으로 확인을 요청했을 때 정해진다.
+   */
+  candidates?: ProposalCandidate[];
+}
+
+export interface ProposalCandidate {
+  name: string;
+  /** 이 시트에서 지금까지 배치된 횟수 */
+  count: number;
 }
 
 export type ChatPart =

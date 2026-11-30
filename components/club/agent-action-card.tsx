@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
-import type { ActionProposal, ProposalState } from "@/lib/chat";
+import type { ActionProposal, ProposalCandidate, ProposalState } from "@/lib/chat";
 import { cn } from "@/lib/utils";
 import { NameChip } from "./name-chip";
 import { RichText } from "./rich-text";
@@ -12,13 +12,23 @@ interface AgentActionCardProps {
   state: ProposalState;
   /** 다른 요청을 처리하는 중이라 버튼을 잠깐 막을 때 */
   disabled?: boolean;
-  onConfirm: () => void;
+  /** 후보 중에서 고르기 모양이면 고른 이름이 함께 온다 */
+  onConfirm: (choice?: string) => void;
+  /** 단일 제안 모양의 "다른 사람 고르기" */
   onChooseAnother: () => void;
+  /** 후보 중에서 고르기 모양의 "취소" */
+  onCancel: () => void;
 }
+
+const TEXT_BUTTON =
+  "h-[38px] rounded-md px-3 text-sm font-[650] whitespace-nowrap text-ink-secondary hover:bg-hover disabled:pointer-events-none disabled:text-ink-muted";
 
 /**
  * DESIGN.md 6장 AgentActionCard — 에이전트가 시트를 바꾸기 전에 사람이 확인하는 카드.
- * 요약 줄(과정 보기) → 질문 → 맥락 → 이름 칩 전 → 후 → 근거 → 버튼 줄.
+ * 요약 줄(과정 보기) → 질문 → 맥락 → 이름 칩 전 → 후 → (후보 목록 | 근거) → 버튼 줄.
+ *
+ * `proposal.candidates`가 있으면 "후보 중에서 고르기": 아무도 미리 선택하지 않고(추천 아님),
+ * 대표가 한 줄을 고른 뒤에만 실행 버튼이 켜진다.
  */
 export function AgentActionCard({
   proposal,
@@ -26,10 +36,17 @@ export function AgentActionCard({
   disabled = false,
   onConfirm,
   onChooseAnother,
+  onCancel,
 }: AgentActionCardProps) {
   const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState<string | null>(null);
   const stepsId = useId();
-  const { action } = proposal;
+  const questionId = useId();
+  const { action, candidates } = proposal;
+  const picking = candidates !== undefined;
+  const active = state === "pending" || state === "applying";
+  const locked = disabled || state !== "pending";
+  const canConfirm = !locked && (!picking || choice !== null);
 
   return (
     <article
@@ -67,25 +84,41 @@ export function AgentActionCard({
       </div>
 
       <div className="px-5 pt-4 pb-5">
-        <h3 className="text-[17px] leading-6 font-bold tracking-[-0.02em] text-ink">
+        <h3
+          id={questionId}
+          className="text-[17px] leading-6 font-bold tracking-[-0.02em] text-ink"
+        >
           {proposal.question}
         </h3>
         <p className="mt-1 text-[15px] leading-[23px] text-ink-secondary">{proposal.context}</p>
 
-        <ul className="mt-4 space-y-2">
-          {action.changedCells.map((cell, i) => (
-            <li key={i} className="flex flex-wrap items-center gap-2">
-              <span className="sr-only">
-                {cell.before ?? "빈칸"}에서 {cell.after ?? "빈칸"}(으)로
-              </span>
-              <span aria-hidden className="contents">
-                {cell.before && <NameChip name={cell.before} variant="out" />}
-                {cell.before && cell.after && <ArrowRight className="size-4 text-ink-muted" />}
-                {cell.after && <NameChip name={cell.after} variant="in" />}
-              </span>
-            </li>
-          ))}
-        </ul>
+        {picking ? (
+          <>
+            <PickChips before={action.changedCells[0]?.before ?? null} after={choice} />
+            <CandidateList
+              candidates={candidates}
+              labelledBy={questionId}
+              value={choice}
+              onChange={setChoice}
+              disabled={locked}
+            />
+          </>
+        ) : (
+          <ul className="mt-4 space-y-2">
+            {action.changedCells.map((cell, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-2">
+                <span className="sr-only">
+                  {cell.before ?? "빈칸"}에서 {cell.after ?? "빈칸"}(으)로
+                </span>
+                <span aria-hidden className="contents">
+                  {cell.before && <NameChip name={cell.before} variant="out" />}
+                  {cell.before && cell.after && <ArrowRight className="size-4 text-ink-muted" />}
+                  {cell.after && <NameChip name={cell.after} variant="in" />}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
 
         {action.reason && (
           <p className="mt-4 text-[15px] leading-[23px] text-ink-secondary">
@@ -94,32 +127,155 @@ export function AgentActionCard({
         )}
 
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-          {state === "pending" || state === "applying" ? (
+          {active ? (
             <>
               <button
                 type="button"
-                onClick={onChooseAnother}
-                disabled={disabled || state === "applying"}
-                className="h-[38px] rounded-md px-3 text-sm font-[650] whitespace-nowrap text-ink-secondary hover:bg-hover disabled:pointer-events-none disabled:text-ink-muted"
+                onClick={picking ? onCancel : onChooseAnother}
+                disabled={locked}
+                className={TEXT_BUTTON}
               >
-                다른 사람 고르기
+                {picking ? "취소" : "다른 사람 고르기"}
               </button>
               <button
                 type="button"
-                onClick={onConfirm}
-                disabled={disabled || state === "applying"}
-                className="h-[38px] rounded-md bg-jade-600 px-4 text-sm font-[650] whitespace-nowrap text-on-primary shadow-press hover:bg-jade-800 disabled:pointer-events-none disabled:bg-jade-400"
+                onClick={() => onConfirm(picking ? (choice ?? undefined) : undefined)}
+                disabled={!canConfirm}
+                className={cn(
+                  "h-[38px] rounded-md px-4 text-sm font-[650] whitespace-nowrap",
+                  state === "applying"
+                    ? "pointer-events-none bg-jade-400 text-on-primary shadow-press"
+                    : canConfirm
+                      ? "bg-jade-600 text-on-primary shadow-press hover:bg-jade-800"
+                      : "pointer-events-none text-ink-muted",
+                )}
               >
                 {state === "applying" ? "변경하는 중이에요" : "변경하고 알림 보내기"}
               </button>
             </>
           ) : (
             <p role="status" className="text-[13px] leading-[18px] text-ink-muted">
-              {state === "applied" ? "시트에 반영했어요." : "다른 사람을 고르기로 했어요."}
+              {state === "applied"
+                ? "시트에 반영했어요."
+                : picking
+                  ? "바꾸지 않기로 했어요."
+                  : "다른 사람을 고르기로 했어요."}
             </p>
           )}
         </div>
       </div>
     </article>
+  );
+}
+
+/** 빠지는 사람(취소선) → 고른 사람. 고르기 전에는 화살표 오른쪽에 "고르세요" */
+function PickChips({ before, after }: { before: string | null; after: string | null }) {
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-2">
+      <span className="sr-only" aria-live="polite">
+        {after
+          ? `${before ?? "빈칸"}에서 ${after}(으)로`
+          : `${before ?? "빈칸"} 대신 들어갈 사람을 고르세요`}
+      </span>
+      <span aria-hidden className="contents">
+        {before && <NameChip name={before} variant="out" />}
+        <ArrowRight className="size-4 text-ink-muted" />
+        {after ? (
+          <NameChip name={after} variant="in" />
+        ) : (
+          <span className="text-sm font-[650] whitespace-nowrap text-ink-muted">고르세요</span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * 후보 목록 — 가로선으로 나뉜 줄, 한 줄 = 이름 + 오른쪽 "N회". 줄 전체가 radio.
+ * 고른 줄은 NameChip "들어옴"과 같은 비취 안쪽 테두리 + text-jade-800. 줄마다 색 바탕·카드 없음.
+ * 키보드: Tab 으로 목록에 들어오고 ↑↓(←→)로 옮기며 고름, Space·Enter 로도 고름.
+ */
+function CandidateList({
+  candidates,
+  labelledBy,
+  value,
+  onChange,
+  disabled,
+}: {
+  candidates: ProposalCandidate[];
+  labelledBy: string;
+  value: string | null;
+  onChange: (name: string) => void;
+  disabled: boolean;
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const selectedIndex = candidates.findIndex((c) => c.name === value);
+  // 아무도 고르지 않았으면 첫 줄로 Tab 진입 (선택은 하지 않음)
+  const focusIndex = selectedIndex >= 0 ? selectedIndex : 0;
+
+  function handleKeyDown(e: KeyboardEvent<HTMLButtonElement>, i: number) {
+    const keys: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+    const step = keys[e.key];
+    if (step === undefined || disabled) return;
+    e.preventDefault();
+    const next = (i + step + candidates.length) % candidates.length;
+    onChange(candidates[next].name);
+    refs.current[next]?.focus();
+  }
+
+  if (candidates.length === 0) return null;
+
+  return (
+    <div
+      role="radiogroup"
+      aria-labelledby={labelledBy}
+      aria-disabled={disabled || undefined}
+      className="mt-4 divide-y divide-line border-y border-line"
+    >
+      {candidates.map((c, i) => {
+        const selected = c.name === value;
+        return (
+          <button
+            key={c.name}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            tabIndex={i === focusIndex ? 0 : -1}
+            disabled={disabled}
+            onClick={() => onChange(c.name)}
+            onKeyDown={(e) => handleKeyDown(e, i)}
+            className={cn(
+              "group relative flex w-full items-center justify-between gap-4 px-3 py-2.5 text-left",
+              selected ? "text-jade-800" : "text-ink",
+              disabled && "cursor-default",
+            )}
+          >
+            {/* hover 바탕·고른 줄 상자: 가로선은 줄 끝까지 두고, 상자만 좌우 4px 안쪽에 rounded-md */}
+            <span
+              aria-hidden
+              className={cn(
+                "pointer-events-none absolute inset-x-1 inset-y-0.5 rounded-md ring-inset",
+                selected && "ring-[1.5px] ring-jade-600",
+                !disabled && "group-hover:bg-hover",
+              )}
+            />
+            <span className="relative text-[15px] leading-[23px] font-[650] whitespace-nowrap">
+              {c.name}
+            </span>
+            <span
+              className={cn(
+                "relative text-sm whitespace-nowrap",
+                selected ? "text-jade-800" : "text-ink-secondary",
+              )}
+            >
+              {c.count}회
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
