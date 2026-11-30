@@ -1,0 +1,102 @@
+/**
+ * LLM에게 주는 도구 목록 (/api/chat)
+ *
+ * - 조회 도구와 **제안 도구만** 있다. 시트를 바꾸거나 알림을 보내는 실행 도구는 없다
+ *   → 확인 없이 시트가 바뀌는 길이 없음 (실행은 /api/chat/confirm 에서 코드만).
+ * - 계산은 모두 lib/agent/tools 의 규칙 기반 함수. 도구 안에서 시트 이름을 if 로 비교하지 않는다.
+ * - 제안 도구의 결과는 ActionProposal(lib/chat.ts) 모양 → 화면이 확인 카드로 그린다.
+ *   실패하면 { ok: false, reason, suggestions? }.
+ */
+import { tool } from "ai";
+import { z } from "zod";
+import type { Category, ClubSnapshot, DemoSession } from "@/lib/types";
+import { findMember, getDuties, roleLabel } from "./tools";
+import { proposeApplications, proposeAssignmentNotice, proposeCandidates } from "./proposals";
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD");
+
+export function createChatTools(snapshot: ClubSnapshot, actor: DemoSession) {
+  const sheetNames: string[] = [
+    ...snapshot.boards.map((b) => b.sheet.category),
+    ...(snapshot.room ? [snapshot.room.sheet.category] : []),
+  ];
+  const sheet = z.string().describe(`연결된 시트 이름: ${sheetNames.join(" / ")}`);
+  const known = (name: string): name is Category => sheetNames.includes(name);
+  const unknownSheet = (name: string) => ({
+    ok: false as const,
+    reason: `'${name}' 시트는 연결되어 있지 않아요.`,
+    suggestions: sheetNames,
+  });
+
+  return {
+    getDuties: tool({
+      description: "배치표·날짜목록 시트에서 누가 무엇을 맡았는지 조회한다. 날짜·사람·시트로 거를 수 있다.",
+      inputSchema: z.object({
+        date: date.optional(),
+        from: date.optional().describe("기간 시작 (예: 이번 주 월요일)"),
+        to: date.optional().describe("기간 끝"),
+        name: z.string().optional().describe("부원 이름 (성 포함)"),
+        sheet: sheet.optional(),
+      }),
+      execute: async ({ date: d, from, to, name, sheet: s }) => {
+        if (s && !known(s)) return unknownSheet(s);
+        const duties = getDuties(snapshot, { date: d, name, category: s as Category | undefined })
+          .filter((x) => (!from || x.date >= from) && (!to || x.date <= to))
+          .map((x) => ({ sheet: x.category, date: x.date, role: roleLabel(x.role, x.seq), name: x.name }));
+        return { ok: true, count: duties.length, duties: duties.slice(0, 80) };
+      },
+    }),
+
+    findMember: tool({
+      description: "이름 일부나 조사가 붙은 이름으로 부원을 찾는다. 여러 명이면 candidates 로 돌려준다.",
+      inputSchema: z.object({ query: z.string() }),
+      execute: async ({ query }) => {
+        const r = findMember(snapshot, query);
+        return {
+          member: r.member ? { name: r.member.name, permission: r.member.permission, position: r.member.position } : null,
+          candidates: r.candidates.map((m) => m.name),
+        };
+      },
+    }),
+
+    listCandidates: tool({
+      description:
+        "누가 배치된 날에 못 하게 됐을 때, 대신할 수 있는 사람 목록(그날 그 역할 신청 ∧ 그날 자리 없음, 배치 횟수 순)으로 확인 카드를 만든다. 추천하지 않는다. 고르는 것은 대표. 시트는 아직 안 바뀐다.",
+      inputSchema: z.object({
+        sheet,
+        date,
+        name: z.string().describe("못 하게 된 사람 (성 포함 이름)"),
+        role: z.string().optional().describe("그날 자리가 둘 이상일 때만: 역할 이름"),
+        seq: z.number().int().nullable().optional().describe("그날 자리가 둘 이상일 때만: 순번"),
+      }),
+      execute: async ({ sheet: s, date: d, name, role, seq }) => {
+        if (!known(s)) return unknownSheet(s);
+        return proposeCandidates(snapshot, actor, { category: s, date: d, name, role, seq });
+      },
+    }),
+
+    prepareAssignmentNotice: tool({
+      description:
+        "그 날짜에 배치된 사람들에게 보낼 배치 알림 확인 카드를 만든다 (같은 사람 같은 날 여러 역할은 1건). 보내는 것은 사용자가 확인한 뒤.",
+      inputSchema: z.object({ date, sheet: sheet.optional().describe("한 시트만 알릴 때") }),
+      execute: async ({ date: d, sheet: s }) => {
+        if (s && !known(s)) return unknownSheet(s);
+        return proposeAssignmentNotice(snapshot, actor, { date: d, category: s as Category | undefined });
+      },
+    }),
+
+    requestApplications: tool({
+      description:
+        "신청 탭이 있는 시트에서, 신청 탭에 있는 사람 전원에게 '가능한 날짜를 체크해 주세요' 알림 확인 카드를 만든다.",
+      inputSchema: z.object({
+        sheet,
+        date: date.optional().describe("신청 받을 날짜 (있으면)"),
+        deadline: z.string().optional().describe("마감 (예: '12/5(금)')"),
+      }),
+      execute: async ({ sheet: s, date: d, deadline }) => {
+        if (!known(s)) return unknownSheet(s);
+        return proposeApplications(snapshot, actor, { category: s, date: d, deadline });
+      },
+    }),
+  };
+}

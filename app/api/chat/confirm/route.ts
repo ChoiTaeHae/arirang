@@ -1,0 +1,62 @@
+/**
+ * POST /api/chat/confirm — 확인 카드 실행 (tasks.md 3.2·3.3). **LLM을 거치지 않는다.**
+ *
+ * 요청: { proposalId: string, choice?: string, actor: DemoSession }
+ *   - proposalId: 제안 도구 결과(ActionProposal)의 id
+ *   - choice: 후보 목록 카드(candidates 있음)에서 고른 이름
+ * 응답 200: { action: AgentAction, reply: string }
+ *   - action.ok=false 면 실행하지 않음 (reason 에 사유: 권한 없음, 시트가 그 사이 바뀜, 후보 규칙 위반 …)
+ *   - action.ok=true 면 시트 칸·알림함에 기록 완료. 화면은 changedCells 로 칸을 강조
+ * 응답 400/500: { error }
+ *
+ * 매번 시트를 새로 읽어 규칙 기반 함수로 다시 계산한 뒤 쓴다 (화면이 보낸 카드 내용을 그대로 믿지 않음).
+ */
+import type { DemoSession } from "@/lib/types";
+import { getSheetsClient, getSystemSpreadsheetId } from "@/lib/sheets/client";
+import { readClubSnapshot } from "@/lib/sheets/read";
+import { executeAction, sendNotifications } from "@/lib/agent/tools";
+import { appliedReply, resolveProposal } from "@/lib/agent/proposals";
+
+export const maxDuration = 30;
+
+interface ConfirmBody {
+  proposalId?: string;
+  choice?: string;
+  actor?: DemoSession;
+}
+
+export async function POST(req: Request) {
+  let body: ConfirmBody;
+  try {
+    body = (await req.json()) as ConfirmBody;
+  } catch {
+    return Response.json({ error: "요청 형식이 잘못됐어요." }, { status: 400 });
+  }
+  const { proposalId, choice, actor } = body;
+  if (!proposalId || !actor?.memberId) {
+    return Response.json({ error: "proposalId 와 actor 가 필요해요." }, { status: 400 });
+  }
+
+  try {
+    const snapshot = await readClubSnapshot();
+    if (!snapshot.members.some((m) => m.id === actor.memberId)) {
+      return Response.json({ error: "부원 목록에 없는 계정이에요." }, { status: 403 });
+    }
+
+    const resolved = resolveProposal(snapshot, actor, { proposalId, choice });
+    if ("error" in resolved) return Response.json({ error: resolved.error }, { status: 400 });
+
+    const { action, writesCells } = resolved;
+    if (!action.ok) return Response.json({ action, reply: appliedReply(action) });
+
+    const sheets = getSheetsClient();
+    const options = { systemSpreadsheetId: getSystemSpreadsheetId() };
+    const done = writesCells
+      ? await executeAction(sheets, snapshot, action, options)
+      : await sendNotifications(sheets, action, options);
+    return Response.json({ action: done, reply: appliedReply(done) });
+  } catch (error) {
+    console.error("[POST /api/chat/confirm]", error);
+    return Response.json({ error: "실행 중 문제가 생겼어요. 시트를 확인해 주세요." }, { status: 500 });
+  }
+}
