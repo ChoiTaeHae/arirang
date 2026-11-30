@@ -22,6 +22,7 @@ import {
 import { josa } from "@/lib/agent/tools/korean";
 import { checkSwap, createSwapRequest, expiredRequests, planSwapAccept, rejectNotifications } from "@/lib/agent/tools/swap";
 import { proposeSwap, resolveProposal } from "@/lib/agent/proposals";
+import { searchDocs } from "@/lib/agent/tools/docs";
 import { appendNotifications, isSameDay, writeDutyCell } from "@/lib/sheets/write";
 
 const snap = structuredClone(mockSnapshot);
@@ -305,6 +306,26 @@ async function main() {
     await appendNotifications(fake([], []), "system", p.action.notifications);
     const row = (writes[0].values as unknown[][])[0];
     assert.equal(row[7], p.action.notifications[0].requestId);
+  });
+
+  // ---------------- T5 문서함 검색
+  await check("searchDocs: '입회원서 어딨어?' → 입회원서 1건 (링크 그대로)", () => {
+    const r = searchDocs(snap, "입회원서 어딨어?");
+    assert.ok(r.ok);
+    assert.deepEqual(r.docs.map((d) => d.title), ["입회원서"]);
+    assert.equal(r.docs[0].url, snap.docs.find((d) => d.title === "입회원서")!.url);
+  });
+
+  await check("searchDocs: 설명으로도 찾고(회비), 분류로 거르고, 없으면 문서 목록 제안", () => {
+    const fee = searchDocs(snap, "회비");
+    assert.ok(fee.ok && fee.docs[0].title.includes("회비"));
+    const rules = searchDocs(snap, "회칙 좀 줘");
+    assert.ok(rules.ok && rules.docs[0].title.includes("회칙"));
+    const notice = searchDocs(snap, "회비", "서류");
+    assert.equal(notice.ok, false); // 회비 안내는 '공지'
+    const none = searchDocs(snap, "졸업앨범");
+    assert.equal(none.ok, false);
+    if (!none.ok) assert.equal(none.suggestions.length, snap.docs.length);
   });
 
   console.log(`\n${passed}개 통과`);
