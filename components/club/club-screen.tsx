@@ -2,8 +2,9 @@
 
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { AgentAction, Category } from "@/lib/types";
+import type { AgentAction, Category, SwapRequest } from "@/lib/types";
 import { applyActions } from "@/lib/changed-cells";
+import { respondSwap, swapStatusAt, type SwapAnswer } from "@/lib/swaps";
 import { sheetOf } from "@/lib/linked-sheets";
 import { useDemoSession } from "@/lib/session";
 import { USE_MOCK } from "@/lib/snapshot";
@@ -42,18 +43,25 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
   const [readIds, setReadIds] = useState<ReadonlySet<string>>(() => new Set());
   // 이번에 알림함을 열 때 읽지 않았던 알림 — 열어 둔 동안은 굵게 보여서 무엇이 새로 왔는지 알 수 있게
   const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(() => new Set());
+  // 방금 수락·거절한 교환 요청 — 다시 읽은 스냅샷이 올 때까지 겹쳐서 버튼이 다시 보이지 않게
+  const [swapOverrides, setSwapOverrides] = useState<SwapRequest[]>([]);
 
   const snapshot = useMemo(() => {
     if (!fetched) return null;
     const applied = applyActions(fetched, appliedActions);
-    if (readIds.size === 0) return applied;
+    // 교환 요청 상태: 방금 답한 것은 겹치고, 시트에 아직 '대기'여도 24시간이 지났으면 '만료'로 (lib/swaps.ts)
+    const swaps = applied.swaps
+      .map((r) => swapOverrides.find((o) => o.id === r.id) ?? r)
+      .map((r) => ({ ...r, status: swapStatusAt(r, applied.fetchedAt) }));
     return {
       ...applied,
-      notifications: applied.notifications.map((n) =>
-        readIds.has(n.id) ? { ...n, read: true } : n,
-      ),
+      swaps,
+      notifications:
+        readIds.size === 0
+          ? applied.notifications
+          : applied.notifications.map((n) => (readIds.has(n.id) ? { ...n, read: true } : n)),
     };
-  }, [fetched, appliedActions, readIds]);
+  }, [fetched, appliedActions, readIds, swapOverrides]);
 
   // 바뀐 칸 강조: swap(이름 바뀜, 0.75초) → on(3초) → 끝(0.6초에 걸쳐 원래대로, CSS)
   const [highlight, setHighlight] = useState<CellHighlight | null>(null);
@@ -64,8 +72,9 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
   }, []);
   useEffect(() => clearHighlightTimers, [clearHighlightTimers]);
 
+  /** swap = 교환 요청에 답한 결과 (알림함 수락·거절). 다시 읽을 때까지 그 상태를 겹쳐 둔다 */
   const handleActionApplied = useCallback(
-    (action: AgentAction) => {
+    (action: AgentAction, swap?: SwapRequest) => {
       // 알림의 보낸 시각 = 실제로 "변경하고 알림 보내기"를 누른 때
       const sentAt = new Date().toISOString();
       const stamped = {
@@ -76,11 +85,14 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
         })),
       };
       setAppliedActions((prev) => [...prev, stamped]);
-      if (!USE_MOCK) {
-        // 5초 polling 을 기다리지 않고 바로 다시 읽기. 새 값이 오면 겹친 것은 걷어 냄
-        void refresh().finally(() =>
-          setAppliedActions((prev) => prev.filter((a) => a !== stamped)),
-        );
+      if (swap) setSwapOverrides((prev) => [...prev.filter((o) => o.id !== swap.id), swap]);
+      // 5초 polling 을 기다리지 않고 바로 다시 읽기. 새 값이 오면 겹친 것은 걷어 냄
+      // (가짜 데이터는 시트가 안 바뀌므로 배치 변경은 계속 겹침. 교환 요청 결과는 lib/mock/swaps.ts 에 남아 있어 다시 읽으면 나옴)
+      if (!USE_MOCK || swap) {
+        void refresh().finally(() => {
+          if (!USE_MOCK) setAppliedActions((prev) => prev.filter((a) => a !== stamped));
+          if (swap) setSwapOverrides((prev) => prev.filter((o) => o !== swap));
+        });
       }
       const cells = action.changedCells;
       if (cells.length === 0) return;
@@ -119,6 +131,26 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
         </p>
       </div>
     );
+  }
+
+  /**
+   * 알림함의 교환 요청 수락·거절 (POST /api/swaps/{id}, LLM 없음). 실행하지 못하면 사유를 돌려준다.
+   * 수락하면 handleActionApplied 가 바뀐 시트 탭으로 옮기고 두 칸을 강조한다.
+   */
+  async function answerSwap(requestId: string, answer: SwapAnswer): Promise<string | null> {
+    if (!snapshot || !session) return null;
+    try {
+      const { action, request } = await respondSwap(requestId, answer, session, snapshot);
+      if (!action.ok) {
+        // 이미 처리됨·만료 등: 서버가 준 지금 상태로 보이게 하고 사유를 알림 아래에
+        handleActionApplied({ ...action, changedCells: [], notifications: [] }, request);
+        return action.reason ?? "처리하지 못했어요.";
+      }
+      handleActionApplied(action, request);
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : "잠시 뒤 다시 시도해 주세요.";
+    }
   }
 
   const me = snapshot.members.find((m) => m.id === session.memberId);
@@ -163,12 +195,23 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
             aria-label="아리랑 채팅"
             className="flex h-[50dvh] min-h-0 shrink-0 flex-col border-b border-line lg:h-auto lg:w-[440px] lg:border-r lg:border-b-0"
           >
-            <ChatPanel snapshot={snapshot} actor={session} onActionApplied={handleActionApplied} />
+            {/* 계정마다 새로 그려서 그 계정 대화만 보이게 (대화는 계정별 sessionStorage, chat-storage.ts) */}
+            <ChatPanel
+              key={session.memberId}
+              snapshot={snapshot}
+              actor={session}
+              onActionApplied={handleActionApplied}
+            />
           </section>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {view === "inbox" ? (
-              <InboxPanel notifications={myNotifications} unreadIds={freshIds} />
+              <InboxPanel
+                notifications={myNotifications}
+                unreadIds={freshIds}
+                swaps={snapshot.swaps}
+                onAnswerSwap={answerSwap}
+              />
             ) : (
               <SheetPanel
                 snapshot={snapshot}

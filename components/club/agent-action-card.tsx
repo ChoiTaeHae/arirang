@@ -1,9 +1,13 @@
 "use client";
 
 import { useId, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, ChevronDown } from "lucide-react";
 import type { ActionProposal, ProposalCandidate, ProposalState } from "@/lib/chat";
+import type { ChangedCell, SwapRequest } from "@/lib/types";
+import { josa } from "@/lib/agent/tools/korean";
+import { formatShortDate } from "@/lib/date";
 import { cn } from "@/lib/utils";
+import { runButtonClass, TEXT_BUTTON } from "./action-buttons";
 import { NameChip } from "./name-chip";
 import { RichText } from "./rich-text";
 
@@ -16,12 +20,14 @@ interface AgentActionCardProps {
   onConfirm: (choice?: string) => void;
   /** 단일 제안 모양의 "다른 사람 고르기" */
   onChooseAnother: () => void;
-  /** 후보 중에서 고르기 모양의 "취소" */
+  /** 후보 중에서 고르기·알림만·교환 요청 모양의 "취소" */
   onCancel: () => void;
+  /**
+   * 교환 요청 카드를 보낸 뒤: 스냅샷 swaps 에서 찾은 그 요청 (상태는 만료 판정까지 한 값).
+   * 아직 스냅샷에 없으면 null → '대기'로 본다
+   */
+  swapRequest?: SwapRequest | null;
 }
-
-const TEXT_BUTTON =
-  "h-[38px] rounded-md px-3 text-sm font-[650] whitespace-nowrap text-ink-secondary hover:bg-hover disabled:pointer-events-none disabled:text-ink-muted";
 
 /**
  * DESIGN.md 6장 AgentActionCard — 에이전트가 시트를 바꾸기 전에 사람이 확인하는 카드.
@@ -37,6 +43,7 @@ export function AgentActionCard({
   onConfirm,
   onChooseAnother,
   onCancel,
+  swapRequest = null,
 }: AgentActionCardProps) {
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
@@ -44,8 +51,12 @@ export function AgentActionCard({
   const questionId = useId();
   const { action, candidates } = proposal;
   const picking = candidates !== undefined;
+  // 교환 요청 (날짜목록, tasks.md 3.5): changedCells = 상대가 수락하면 바뀔 두 칸 미리보기
+  const swap = !picking && action.type === "swap";
   // 칸은 안 바꾸고 알림만 보내는 카드 (배치 알림·신청 받기)
-  const noticeOnly = !picking && action.changedCells.length === 0;
+  const noticeOnly = !picking && !swap && action.changedCells.length === 0;
+  // 취소 버튼을 쓰는 모양 (단일 제안 모양만 "다른 사람 고르기")
+  const cancellable = picking || noticeOnly || swap;
   const active = state === "pending" || state === "applying";
   const locked = disabled || state !== "pending";
   const canConfirm = !locked && (!picking || choice !== null);
@@ -105,6 +116,8 @@ export function AgentActionCard({
               disabled={locked}
             />
           </>
+        ) : swap ? (
+          <SwapChips cells={action.changedCells} />
         ) : (
           <ul className="mt-4 space-y-2">
             {action.changedCells.map((cell, i) => (
@@ -133,49 +146,94 @@ export function AgentActionCard({
             <>
               <button
                 type="button"
-                onClick={picking || noticeOnly ? onCancel : onChooseAnother}
+                onClick={cancellable ? onCancel : onChooseAnother}
                 disabled={locked}
                 className={TEXT_BUTTON}
               >
-                {picking || noticeOnly ? "취소" : "다른 사람 고르기"}
+                {cancellable ? "취소" : "다른 사람 고르기"}
               </button>
               <button
                 type="button"
                 onClick={() => onConfirm(picking ? (choice ?? undefined) : undefined)}
                 disabled={!canConfirm}
-                className={cn(
-                  "h-[38px] rounded-md px-4 text-sm font-[650] whitespace-nowrap",
-                  state === "applying"
-                    ? "pointer-events-none bg-jade-400 text-on-primary shadow-press"
-                    : canConfirm
-                      ? "bg-jade-600 text-on-primary shadow-press hover:bg-jade-800"
-                      : "pointer-events-none text-ink-muted",
+                className={runButtonClass(
+                  state === "applying" ? "busy" : canConfirm ? "ready" : "off",
                 )}
               >
                 {state === "applying"
                   ? "처리 중…"
-                  : noticeOnly
-                    ? "알림 보내기"
-                    : "변경하고 알림 보내기"}
+                  : swap
+                    ? "교환 요청 보내기"
+                    : noticeOnly
+                      ? "알림 보내기"
+                      : "변경하고 알림 보내기"}
               </button>
             </>
           ) : (
             <p role="status" className="text-[13px] leading-[18px] text-ink-muted">
               {state === "applied"
-                ? noticeOnly
-                  ? "알림을 보냈어요."
-                  : "시트에 반영했어요."
+                ? swap
+                  ? swapProgressText(action.changedCells, swapRequest)
+                  : noticeOnly
+                    ? "알림을 보냈어요."
+                    : "시트에 반영했어요."
                 : state === "failed"
                   ? "실행하지 못했어요."
-                  : picking || noticeOnly
-                  ? "바꾸지 않기로 했어요."
-                  : "다른 사람을 고르기로 했어요."}
+                  : swap
+                    ? "요청하지 않기로 했어요."
+                    : cancellable
+                      ? "바꾸지 않기로 했어요."
+                      : "다른 사람을 고르기로 했어요."}
             </p>
           )}
         </div>
       </div>
     </article>
   );
+}
+
+/**
+ * 교환 요청 칩 줄: "요청자 날짜 ⇄ 상대 날짜". cells[0] = 요청자 날짜 칸, cells[1] = 상대 날짜 칸 (before = 지금 담당)
+ * 아직 바뀌지 않았으므로 취소선·비취 없이 기본 칩.
+ */
+function SwapChips({ cells }: { cells: ChangedCell[] }) {
+  const [mine, theirs] = cells;
+  if (!mine?.before || !mine.date || !theirs?.before || !theirs.date) return null;
+  const side = (name: string, date: string) => (
+    <span className="inline-flex items-center gap-2">
+      <NameChip name={name} />
+      <span className="text-sm whitespace-nowrap text-ink-secondary">{formatShortDate(date)}</span>
+    </span>
+  );
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-2">
+      <span className="sr-only">
+        {mine.before} {formatShortDate(mine.date)}과 {theirs.before} {formatShortDate(theirs.date)}을 맞바꿈
+      </span>
+      <span aria-hidden className="contents">
+        {side(mine.before, mine.date)}
+        <ArrowLeftRight className="size-4 text-ink-muted" />
+        {side(theirs.before, theirs.date)}
+      </span>
+    </div>
+  );
+}
+
+/** 교환 요청을 보낸 뒤 카드 맨 아래 글자. 상대가 답하면(스냅샷 swaps) 결과로 바뀐다 */
+function swapProgressText(cells: ChangedCell[], request: SwapRequest | null): string {
+  const to = request?.to ?? cells[1]?.before ?? "상대";
+  switch (request?.status ?? "대기") {
+    case "대기":
+      return `${to}의 답을 기다리는 중`;
+    case "완료":
+      return `${josa(to, "이/가")} 수락해서 바뀌었어요.`;
+    case "거절":
+      return `${josa(to, "이/가")} 거절했어요.`;
+    case "만료":
+      return "답이 없어 만료됐어요.";
+    case "취소":
+      return "요청이 취소됐어요.";
+  }
 }
 
 /** 빠지는 사람(취소선) → 고른 사람. 고르기 전에는 화살표 오른쪽에 "고르세요" */

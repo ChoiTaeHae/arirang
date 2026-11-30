@@ -11,8 +11,9 @@ import {
   type ChatStatus,
   type ProposalState,
 } from "@/lib/chat";
-import type { AgentAction, ClubSnapshot } from "@/lib/types";
+import type { AgentAction, ClubSnapshot, SwapRequest } from "@/lib/types";
 import type { AgentChat, UseAgentChatOptions } from "./use-agent-chat";
+import { chatStorageKey, loadChat, useSaveChat } from "./chat-storage";
 
 /**
  * 진짜 아리랑 대화 — useChat(/api/chat) + 확인은 POST /api/chat/confirm (tasks.md 3.2).
@@ -29,6 +30,7 @@ const PROPOSAL_TOOLS = new Set([
   "tool-listCandidates",
   "tool-prepareAssignmentNotice",
   "tool-requestApplications",
+  "tool-requestSwap",
 ]);
 
 const RETRY_TEXT = "잠시 뒤 다시 시도해 주세요.";
@@ -42,9 +44,26 @@ interface LocalReply {
   message: ChatMessage;
 }
 
+/** 계정별로 sessionStorage 에 두는 대화 (chat-storage.ts) */
+interface SavedLiveChat {
+  uiMessages: UIMessage[];
+  localReplies: LocalReply[];
+  proposalStates: Record<string, ProposalState>;
+  requestIds: Record<string, string>;
+}
+
+/** 확인 중에 계정을 바꿨으면 그 카드는 결과를 모르므로 다시 누를 수 있게 */
+function restoreStates(states: Record<string, ProposalState>): Record<string, ProposalState> {
+  return Object.fromEntries(
+    Object.entries(states).map(([id, st]) => [id, st === "applying" ? "pending" : st]),
+  );
+}
+
 interface ConfirmResponse {
   action?: AgentAction;
   reply?: string;
+  /** 교환 요청 카드를 확인했을 때 새로 만든 요청 (상태 '대기') */
+  request?: SwapRequest;
   error?: string;
 }
 
@@ -62,8 +81,16 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
     [actor],
   );
 
-  const [localReplies, setLocalReplies] = useState<LocalReply[]>([]);
-  const [proposalStates, setProposalStates] = useState<Record<string, ProposalState>>({});
+  // 이 계정의 지난 대화 (계정마다 ChatPanel 이 새로 그려지므로 처음 한 번만 읽음)
+  const storageKey = chatStorageKey("live", actor.memberId);
+  const [saved] = useState(() => loadChat<SavedLiveChat>(storageKey));
+
+  const [localReplies, setLocalReplies] = useState<LocalReply[]>(saved?.localReplies ?? []);
+  const [proposalStates, setProposalStates] = useState<Record<string, ProposalState>>(() =>
+    restoreStates(saved?.proposalStates ?? {}),
+  );
+  // 교환 요청 카드 id → 확인해서 만든 교환요청 id (카드가 요청 상태를 따라가게)
+  const [requestIds, setRequestIds] = useState<Record<string, string>>(saved?.requestIds ?? {});
   const [confirming, setConfirming] = useState(false);
 
   const uiMessagesRef = useRef<UIMessage[]>([]);
@@ -85,6 +112,9 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
     stop,
     clearError,
   } = useChat({
+    // 대화는 계정별 (계정을 바꾸면 그 계정 대화만)
+    id: actor.memberId,
+    messages: saved?.uiMessages ?? [],
     transport,
     onError: (error) => {
       console.error("[아리랑 채팅]", error);
@@ -94,6 +124,12 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
   useEffect(() => {
     uiMessagesRef.current = uiMessages;
   });
+
+  const toSave = useMemo<SavedLiveChat>(
+    () => ({ uiMessages, localReplies, proposalStates, requestIds }),
+    [uiMessages, localReplies, proposalStates, requestIds],
+  );
+  useSaveChat(storageKey, toSave);
 
   // 시간 초과: 답이 너무 오래 안 오면 끊고 안내
   const waiting = chatStatus === "submitted" || chatStatus === "streaming";
@@ -114,12 +150,12 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
     };
     pushReplies(null);
     for (const m of uiMessages) {
-      const converted = toChatMessage(m, proposalStates);
+      const converted = toChatMessage(m, proposalStates, requestIds);
       if (converted) out.push(converted);
       pushReplies(m.id);
     }
     return out;
-  }, [greeting, uiMessages, localReplies, proposalStates]);
+  }, [greeting, uiMessages, localReplies, proposalStates, requestIds]);
 
   const messagesRef = useRef(messages);
   useEffect(() => {
@@ -129,7 +165,7 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
   // 도구만 부르고 아직 보여 줄 글자가 없는 동안은 "확인하고 있어요"로 보이게
   const last = uiMessages.at(-1);
   const nothingShownYet =
-    chatStatus === "streaming" && (last?.role !== "assistant" || !toChatMessage(last, {}));
+    chatStatus === "streaming" && (last?.role !== "assistant" || !toChatMessage(last, {}, {}));
   const status: ChatStatus =
     confirming || chatStatus === "submitted" || nothingShownYet
       ? "submitted"
@@ -181,13 +217,14 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
           return;
         }
 
-        const { action, reply } = body;
+        const { action, reply, request } = body;
         if (!action.ok) {
           setProposalState(proposalId, "failed");
           addReply(action.reason ?? reply ?? "실행하지 못했어요.");
           return;
         }
 
+        if (request) setRequestIds((prev) => ({ ...prev, [proposalId]: request.id }));
         setProposalState(proposalId, "applied");
         addReply(reply || "완료했어요.");
         onAppliedRef.current?.(action);
@@ -243,6 +280,7 @@ function greetingMessage(snapshot: ClubSnapshot): ChatMessage {
 function toChatMessage(
   message: UIMessage,
   states: Record<string, ProposalState>,
+  requestIds: Record<string, string>,
 ): ChatMessage | null {
   if (message.role === "system") return null;
   const parts: ChatPart[] = [];
@@ -258,7 +296,12 @@ function toChatMessage(
 
     const output = tool.output;
     if (isProposal(output)) {
-      parts.push({ type: "action", proposal: output, state: states[output.id] ?? "pending" });
+      parts.push({
+        type: "action",
+        proposal: output,
+        state: states[output.id] ?? "pending",
+        requestId: requestIds[output.id],
+      });
     } else if (isRejection(output)) {
       parts.push({ type: "text", text: output.reason });
     }

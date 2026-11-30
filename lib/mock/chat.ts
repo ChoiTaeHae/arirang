@@ -1,14 +1,18 @@
 /**
  * 시연용 가짜 대화 — /api/chat(아리랑 에이전트)이 붙기 전까지 채팅 화면이 씀.
  *
- * - 빠른 명령 3개("이번 주 담당자 알려줘" / "한별빛 12/8 찬양 못 한대" / "목요일 3시 동방 비어?")에만 답한다.
+ * - 빠른 명령 4개("이번 주 담당자 알려줘" / "한별빛 12/8 찬양 못 한대" / "목요일 3시 동방 비어?" /
+ *   "12/10 아침묵상 못 해. 12/14랑 바꾸고 싶어")에만 답한다. 교환 요청은 날짜 두 개 + "바꾸/교환"이면 어느 날짜든 받는다.
  *   시트 짧은 이름("찬양" 등)은 snapshot.ts 의 연결된 시트에서 꺼내 쓴다.
  * - 답에 나오는 사람·순번은 lib/mock/snapshot.ts(seed) 기준. 이름은 모두 가상.
  * - 진짜 에이전트에서는 후보 목록을 규칙 기반 도구(listCandidates)가 만들고, 대표가 고르면 assignDuty 가 바꾼다 (CLAUDE.md 2장).
  */
 import type { ActionProposal, ChatMessage, ChatPart } from "@/lib/chat";
-import type { AgentAction, ChangedCell, ClubSnapshot } from "@/lib/types";
+import type { AgentAction, ChangedCell, ClubSnapshot, DemoSession, SwapRequest } from "@/lib/types";
 import { formatShortDate, isSameWeek, referenceDate } from "@/lib/date";
+import { checkSwap, createSwapRequest, swapBoards } from "@/lib/agent/tools/swap";
+import { formatNoticeDate } from "@/lib/agent/tools/notifications";
+import { josa } from "@/lib/agent/tools/korean";
 import { mockSnapshot } from "@/lib/mock/snapshot";
 
 /**
@@ -17,12 +21,14 @@ import { mockSnapshot } from "@/lib/mock/snapshot";
  */
 const BOARD_CAT = mockSnapshot.boards.find((b) => b.sheet.kind === "배치표")?.sheet.category ?? "";
 const ROOM_CAT = mockSnapshot.room?.sheet.category ?? "";
+const SWAP_CAT = mockSnapshot.boards.find((b) => b.sheet.mode === "당사자 교환")?.sheet.category ?? "";
 
-/** 채팅 입력창 위 빠른 명령 */
+/** 채팅 입력창 위 빠른 명령. 마지막은 교환 요청 (강바다 계정으로 — seed/README.md ④) */
 export const QUICK_COMMANDS: readonly string[] = [
   "이번 주 담당자 알려줘",
   `한별빛 12/8 ${BOARD_CAT} 못 한대`,
   `목요일 3시 ${ROOM_CAT} 비어?`,
+  ...(SWAP_CAT ? [`12/10 ${SWAP_CAT} 못 해. 12/14랑 바꾸고 싶어`] : []),
 ];
 
 const TARGET = { date: "2026-12-08", role: "싱어", seq: 1 } as const;
@@ -96,14 +102,15 @@ function text(t: string): ChatPart {
   return { type: "text", text: t };
 }
 
-let proposalSeq = 0;
-
-/** 같은 제안이 대화에 여러 번 나와도 카드마다 상태가 따로 가도록 id 를 새로 붙인다 */
+/**
+ * 같은 제안이 대화에 여러 번 나와도 카드마다 상태가 따로 가도록 id 를 새로 붙인다.
+ * 대화가 sessionStorage 에 남으므로(계정별) 새로고침 뒤에도 겹치지 않게 순번 대신 무작위
+ */
 function proposalParts(proposal: ActionProposal, lead: string): ChatPart[] {
-  proposalSeq += 1;
+  const suffix = crypto.randomUUID().slice(0, 8);
   return [
     text(lead),
-    { type: "action", proposal: { ...proposal, id: `${proposal.id}-${proposalSeq}` }, state: "pending" },
+    { type: "action", proposal: { ...proposal, id: `${proposal.id}-${suffix}` }, state: "pending" },
   ];
 }
 
@@ -132,10 +139,20 @@ export function createInitialMessages(): ChatMessage[] {
 
 /* ------------------------------------------------------------ 답하기 */
 
-/** 사용자가 보낸 말에 대한 가짜 답 */
-export function mockReply(input: string, snapshot: ClubSnapshot): ChatPart[] {
+/**
+ * 사용자가 보낸 말에 대한 가짜 답.
+ * actor = 말하는 사람 (교환 요청은 본인 날짜만), pendingSwaps = 지금 '대기' 중인 교환 요청 (겹침 검사)
+ */
+export function mockReply(
+  input: string,
+  snapshot: ClubSnapshot,
+  actor: DemoSession,
+  pendingSwaps: SwapRequest[],
+): ChatPart[] {
   const q = input.replace(/\s+/g, "");
 
+  const swap = replySwap(q, snapshot, actor, pendingSwaps);
+  if (swap) return swap;
   if (q.includes("한별빛") && q.includes("못")) return replyReassign(snapshot);
   if (q.includes("담당")) return [text(replyThisWeek(snapshot))];
   if (ROOM_CAT && q.includes(ROOM_CAT.replace(/\s+/g, ""))) {
@@ -166,6 +183,71 @@ export function mockAppliedReply(action: AgentAction): ChatPart[] {
   return [
     text(names.length ? `바꿨어요. ${names.join(", ")}에게 알림을 보냈어요.` : "바꿨어요."),
   ];
+}
+
+/* ----------------------------------------------------- 교환 요청 (날짜목록) */
+
+/**
+ * "12/10 아침묵상 못 해. 12/14랑 바꾸고 싶어" → 교환 요청 카드.
+ * 진짜 에이전트의 requestSwap(lib/agent/proposals.ts proposeSwap)과 같은 검사·문구. 교환 말이 아니면 null
+ */
+function replySwap(
+  q: string,
+  snapshot: ClubSnapshot,
+  actor: DemoSession,
+  pending: SwapRequest[],
+): ChatPart[] | null {
+  if (!/바꾸|바꿔|교환/.test(q)) return null;
+  const days = [...q.matchAll(/(\d{1,2})\/(\d{1,2})/g)].map(
+    ([, m, d]) => `-${m.padStart(2, "0")}-${d.padStart(2, "0")}`,
+  );
+  if (days.length < 2) return null;
+
+  const boards = swapBoards(snapshot);
+  const board = boards.find((b) => q.includes(b.sheet.category.replace(/\s+/g, ""))) ?? boards[0];
+  if (!board) return [text("당사자끼리 바꾸는 시트가 연결되어 있지 않아요.")];
+  // 시트 목록의 날짜에서 월/일이 같은 것 (연도는 시트가 정함)
+  const toDate = (suffix: string) => board.dates.find((d) => d.endsWith(suffix)) ?? `0000${suffix}`;
+  const input = { category: board.sheet.category, fromDate: toDate(days[0]), toDate: toDate(days[1]) };
+
+  const check = checkSwap(snapshot, actor, input, pending);
+  if (!check.ok) {
+    const more = check.suggestions?.length ? ` (${check.suggestions.join(", ")})` : "";
+    return [text(check.reason + more)];
+  }
+  const { from, to } = check;
+  const fd = formatNoticeDate(input.fromDate);
+  const td = formatNoticeDate(input.toDate);
+  const role = board.slots[0]?.role ?? "담당";
+  const { notifications } = createSwapRequest(snapshot, check, input);
+  const proposal: ActionProposal = {
+    id: "p-swap",
+    overview: `${input.category} 목록에서 ${td} 담당 **${to}**에게 보낼 교환 요청을 만들었어요`,
+    steps: [
+      `${fd} ${input.category} 담당이 ${from}인 것을 확인했어요.`,
+      `${td} 담당은 ${josa(to, "이에요/예요")}.`,
+      `${josa(to, "이/가")} 수락해야 두 날짜가 맞바뀌어요. 바뀌면 대표에게도 알려요.`,
+      `${to}에게 갈 알림: ${notifications[0]?.content ?? ""}`,
+    ],
+    question: `${fd} ${from} ↔ ${td} ${to} 교환을 ${to}에게 요청할까요?`,
+    context: `${josa(from, "이/가")} ${fd} ${input.category}에 못 한다고 했어요.`,
+    action: {
+      type: "swap",
+      ok: true,
+      summary: `${input.category} ${fd} ${from} ↔ ${td} ${to} 교환 요청`,
+      changedCells: [
+        { category: input.category, date: input.fromDate, role, seq: null, before: from, after: to },
+        { category: input.category, date: input.toDate, role, seq: null, before: to, after: from },
+      ],
+      notifications,
+    },
+  };
+  return proposalParts(proposal, `${td} ${input.category} 담당은 ${josa(to, "이에요/예요")}. ${to}에게 교환을 요청할게요.`);
+}
+
+/** 교환 요청 카드 확인이 끝났을 때의 가짜 답 (= appliedReply 의 교환 요청 문구) */
+export function mockSwapRequestedReply(request: SwapRequest): ChatPart[] {
+  return [text(`${request.to}에게 교환 요청을 보냈어요. 수락하면 날짜가 바뀌고 알려 드릴게요.`)];
 }
 
 function replyReassign(snapshot: ClubSnapshot): ChatPart[] {

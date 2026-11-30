@@ -72,6 +72,7 @@
 
 **시호**
 - [ ] **S4. 교환 요청 화면**: 상대 날짜 고르기 카드, 알림함 수락·거절 버튼(`요청id` 있는 알림).
+  - 진행 (11/30): `read.ts`가 `요청id` → `Notification.requestId`, `교환요청` 탭 → `ClubSnapshot.swaps`(탭이 없으면 `[]`). 요청 카드("교환 요청 보내기" → "…의 답을 기다리는 중" → 결과), 알림함 "거절" / "수락하고 바꾸기"(`POST /api/swaps/{id}`) → 아침묵상 탭 두 칸 강조. 가짜 모드는 `lib/mock/swaps.ts`(sessionStorage)로 강바다 요청 → 권한결 수락까지. **남은 것: 진짜 시트로 요청 → 수락 → 두 칸 맞바뀜 확인.**
 - [x] **S5. 이름 고정 풀기**: `Category` 고정 목록 → 연결된 시트 이름. 탭은 연결된 시트 개수만큼, 색은 연결된 시트 순서로 `cat-1~3`(4번째부터 반복). 알림함 `관련`은 시트 이름. 프롬프트에서 동아리 고유 용어 제거 확인(태해와 같이).
 - [ ] **S6. 문서함 화면**
 
@@ -158,6 +159,7 @@ B(권한결): 알림함에서 [수락] / [거절]  → POST /api/swaps/{id} { ac
   - 타입(`lib/types.ts`): `Notification.requestId?`, `SwapRequest`, `SWAP_STATUSES`, `AgentActionType`에 `"swap"` 추가.
   - **시호 부탁**: `read.ts`가 알림함 `요청id` 열을 `Notification.requestId`로 읽어 줘야 화면에 버튼을 그릴 수 있음. 이미 처리된 요청의 버튼을 숨기려면 `교환요청` 탭 상태도 필요 → 스냅샷에 넣을지, `/api/swaps` 응답으로만 처리할지 정하기.
   - 만료 처리는 채팅·확인·수락/거절 때 `교환요청` 탭을 읽으면서 함(`lib/agent/swap-store.ts`).
+  - **정함 (11/30 시호)**: 교환요청 탭은 스냅샷에 넣는다 → `ClubSnapshot.swaps: SwapRequest[]`(시스템 시트 batchGet 에 탭 하나 추가, 시트에 적힌 상태 그대로). 화면은 `lib/swaps.ts` `swapStatusAt`으로 생성 후 24시간 지난 `대기`를 `만료`로 보고 버튼을 숨긴다(시트 기록은 지금처럼 서버가).
 
 ### 3.6 시트 생성 (12/2, 날짜목록형만)
 ```
