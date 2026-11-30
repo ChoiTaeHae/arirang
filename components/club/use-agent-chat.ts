@@ -8,6 +8,7 @@ import {
   mockAppliedReply,
   mockChooseAnother,
   mockReply,
+  mockResolveChoice,
 } from "@/lib/mock/chat";
 
 /** 가짜 답이 오기까지 기다리는 시간 (진짜처럼 보이게) */
@@ -30,8 +31,10 @@ interface UseAgentChatOptions {
  *   - messages  ← chat.messages 의 `tool-reassignDuty` 등 part 를 `{ type: "action", proposal, state }` 로 변환
  *   - status    ← chat.status
  *   - sendMessage(text)       ← chat.sendMessage({ text })
- *   - confirmAction(id)       ← 확인 도구(addToolResult 또는 "변경해 줘" 메시지)로 실행 요청
- *   - chooseAnother(id)       ← chat.sendMessage({ text: "다른 사람으로 골라줘" })
+ *   - confirmAction(id, name) ← 확인 도구(addToolResult 또는 "변경해 줘" 메시지)로 실행 요청.
+ *                               후보 중에서 고르기 카드면 고른 이름(name)을 같이 보냄 (tasks.md 3.3)
+ *   - chooseAnother(id)       ← chat.sendMessage({ text: "다른 사람으로 골라줘" }) (단일 제안 모양만)
+ *   - cancelAction(id)        ← 화면에서만 닫음 (시트는 그대로)
  */
 export function useAgentChat({ snapshot, onActionApplied }: UseAgentChatOptions) {
   const [messages, setMessages] = useState<ChatMessage[]>(createInitialMessages);
@@ -98,17 +101,32 @@ export function useAgentChat({ snapshot, onActionApplied }: UseAgentChatOptions)
   );
 
   const confirmAction = useCallback(
-    (proposalId: string) => {
+    (proposalId: string, choice?: string) => {
       const proposal = findPendingProposal(messagesRef.current, proposalId);
       if (!proposal || busyRef.current) return;
+      // 후보 중에서 고르기: 고른 이름으로 실제 변경 내용을 정함. 후보에 없는 이름이면 실행하지 않음
+      const action = proposal.candidates
+        ? choice
+          ? mockResolveChoice(proposal, choice)
+          : null
+        : proposal.action;
+      if (!action) return;
       setProposalState(proposalId, "applying");
       reply(() => {
         setProposalState(proposalId, "applied");
-        onAppliedRef.current?.(proposal.action);
-        return mockAppliedReply(proposal.action);
+        onAppliedRef.current?.(action);
+        return mockAppliedReply(action);
       }, APPLY_DELAY_MS);
     },
     [reply, setProposalState],
+  );
+
+  const cancelAction = useCallback(
+    (proposalId: string) => {
+      if (!findPendingProposal(messagesRef.current, proposalId) || busyRef.current) return;
+      setProposalState(proposalId, "dismissed");
+    },
+    [setProposalState],
   );
 
   const chooseAnother = useCallback(
@@ -116,12 +134,12 @@ export function useAgentChat({ snapshot, onActionApplied }: UseAgentChatOptions)
       const proposal = findPendingProposal(messagesRef.current, proposalId);
       if (!proposal || busyRef.current) return;
       setProposalState(proposalId, "dismissed");
-      reply(() => mockChooseAnother(proposal));
+      reply(() => mockChooseAnother());
     },
     [reply, setProposalState],
   );
 
-  return { messages, status, sendMessage, confirmAction, chooseAnother };
+  return { messages, status, sendMessage, confirmAction, chooseAnother, cancelAction };
 }
 
 function findPendingProposal(messages: ChatMessage[], proposalId: string): ActionProposal | null {

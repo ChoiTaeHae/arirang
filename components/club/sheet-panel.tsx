@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
-import type { Category, ChangedCell, ClubSnapshot, DutyBoard, RoomWeek } from "@/lib/types";
+import type { Category, ChangedCell, ClubSnapshot, DutyBoard, Member, RoomWeek } from "@/lib/types";
 import { isDutyCell } from "@/lib/changed-cells";
 import {
   formatMonthDay,
@@ -19,6 +19,7 @@ import {
   type DutyTableColumn,
   type DutyTableRow,
 } from "./duty-table";
+import { DateList, type DateListItem } from "./date-list";
 
 /** 패널 탭 순서 (DESIGN.md 5장: 찬양 · 아침묵상 · 동방) */
 export const PANEL_TABS: Category[] = ["찬양", "아침묵상", "동방"];
@@ -135,7 +136,14 @@ function PanelBody({
 }) {
   if (tab === "동방") {
     if (!snapshot.room) return <EmptyNote>이번 주 동방 타임테이블이 아직 없어요.</EmptyNote>;
-    return <RoomView room={snapshot.room} today={today} highlight={highlight} />;
+    return (
+      <RoomView
+        room={snapshot.room}
+        members={snapshot.members}
+        today={today}
+        highlight={highlight}
+      />
+    );
   }
 
   const board = snapshot.boards.find((b) => b.sheet.category === tab);
@@ -152,6 +160,10 @@ function BoardView({
   today: string;
   highlight: CellHighlight | null;
 }) {
+  if (board.sheet.kind === "날짜목록") {
+    return <DateListView board={board} today={today} highlight={highlight} />;
+  }
+
   const columns: DutyTableColumn[] = board.dates.map((date) => ({
     key: date,
     label: formatShortDate(date),
@@ -183,16 +195,52 @@ function BoardView({
   );
 }
 
+/** 날짜목록형(아침묵상): 자리 하나("담당")를 날짜별 세로 목록으로 (tasks.md 3.1) */
+function DateListView({
+  board,
+  today,
+  highlight,
+}: {
+  board: DutyBoard;
+  today: string;
+  highlight: CellHighlight | null;
+}) {
+  const slot = board.slots[0];
+  const items: DateListItem[] = board.dates.map((date, i) => {
+    const hit = slot && highlight?.cells.find((c) => isDutyCell(c, board.sheet.category, date, slot));
+    return {
+      date,
+      name: slot?.assignees[i] ?? null,
+      change: hit && highlight ? { phase: highlight.phase, before: hit.before } : undefined,
+    };
+  });
+
+  return (
+    <>
+      <PanelHeading title={board.sheet.name} />
+      <DateList
+        caption={`${board.sheet.name} 날짜 목록`}
+        items={items}
+        today={today}
+        highlighting={highlight !== null}
+      />
+    </>
+  );
+}
+
 function RoomView({
   room,
+  members,
   today,
   highlight,
 }: {
   room: RoomWeek;
+  members: Member[];
   today: string;
   highlight: CellHighlight | null;
 }) {
   const todayWeekday = weekdayOf(today);
+  const memberNames = new Set(members.map((m) => m.name));
 
   // 동방 타임테이블 현재 탭 = 기준일이 속한 주 (설정 `현재주차`). 요일 머리글 날짜는 그 주 월요일부터 계산
   const columns: DutyTableColumn[] = room.days.map((day, d) => ({
@@ -202,6 +250,12 @@ function RoomView({
   }));
 
   const grid = mergeRuns(room);
+  // 부원 이름이 아닌 칸 = 행사명(예: 기도회). 같은 회색 블록, 글자만 보통 굵기·secondary
+  for (const row of grid) {
+    for (const cell of row) {
+      if (cell.value && !cell.covered && !memberNames.has(cell.value)) cell.event = true;
+    }
+  }
   // 바뀐 칸이 합쳐진 블록 안에 있으면 블록(맨 위 칸)을 강조
   for (const c of highlight?.cells ?? []) {
     if (!highlight || c.category !== "동방" || !c.day || !c.time) continue;

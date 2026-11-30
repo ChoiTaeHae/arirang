@@ -35,6 +35,8 @@ export interface DutyTableCell {
   covered?: boolean;
   /** 블록 안 이름 아래 보조 줄 (예: "12:00–13:00") */
   detail?: string;
+  /** 부원 이름이 아닌 값(행사명, 예: 기도회) — 블록은 같은 회색, 글자만 font-normal text-ink-secondary */
+  event?: boolean;
 }
 
 export interface DutyTableRow {
@@ -178,7 +180,13 @@ function BlockCell({
         className={cn(
           "absolute inset-0.5 overflow-hidden rounded-md px-2 py-1.5",
           CHANGE_RING,
-          on ? CHANGE_ON : cn("bg-surface-muted font-[650] text-ink", CHANGE_OFF),
+          on
+            ? CHANGE_ON
+            : cn(
+                "bg-surface-muted",
+                cell.event ? "font-normal text-ink-secondary" : "font-[650] text-ink",
+                CHANGE_OFF,
+              ),
         )}
       >
         <span className="block truncate text-sm leading-5 whitespace-nowrap">
@@ -202,11 +210,11 @@ function BlockCell({
 /* ------------------------------------------------- 바뀐 칸 표현 (DESIGN.md 6장) */
 
 /** 모든 칸에 투명한 안쪽 테두리를 깔아 두고 색만 바꿔서, 강조가 꺼질 때도 테두리가 0.6초에 걸쳐 사라지게 한다 */
-const CHANGE_RING = "ring-[1.5px] ring-inset ring-transparent";
+export const CHANGE_RING = "ring-[1.5px] ring-inset ring-transparent";
 /** 강조 중 — 켜질 때는 바로 (transition 없음). NameChip "들어옴"과 같은 비취 테두리 */
-const CHANGE_ON = "bg-jade-50 font-bold text-jade-800 ring-jade-600 transition-none";
+export const CHANGE_ON = "bg-jade-50 font-bold text-jade-800 ring-jade-600 transition-none";
 /** 평소 — 강조가 꺼질 때 0.6초에 걸쳐 원래대로 */
-const CHANGE_OFF =
+export const CHANGE_OFF =
   "transition-[background-color,color,box-shadow] duration-600 ease-out";
 
 /**
@@ -214,7 +222,7 @@ const CHANGE_OFF =
  * inline-grid + overflow-hidden 이라 칸 높이는 한 줄 그대로이고, 너비는 둘 중 긴 쪽에 맞춰 흔들리지 않는다.
  * prefers-reduced-motion 이면 이전 값은 숨기고 새 값만 움직임 없이 보여 준다.
  */
-function CellText({
+export function CellText({
   text,
   change,
   emptyLabel,
