@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ChatMessage } from "@/lib/chat";
-import type { AgentAction, ClubSnapshot, DemoSession } from "@/lib/types";
+import type { AgentAction, ClubSnapshot, DemoSession, SwapRequest } from "@/lib/types";
+import { findSwap } from "@/lib/swaps";
 import { QUICK_COMMANDS as MOCK_QUICK_COMMANDS } from "@/lib/mock/chat";
 import { USE_MOCK } from "@/lib/snapshot";
 import { AgentActionCard } from "./agent-action-card";
@@ -72,6 +73,7 @@ export function ChatPanel({ snapshot, actor, onActionApplied }: ChatPanelProps) 
           <MessageItem
             key={m.id}
             message={m}
+            swaps={snapshot.swaps}
             busy={busy}
             onConfirm={confirmAction}
             onChooseAnother={chooseAnother}
@@ -135,12 +137,15 @@ export function ChatPanel({ snapshot, actor, onActionApplied }: ChatPanelProps) 
 
 function MessageItem({
   message,
+  swaps,
   busy,
   onConfirm,
   onChooseAnother,
   onCancel,
 }: {
   message: ChatMessage;
+  /** 교환 요청 카드가 보낸 요청의 상태를 찾을 곳 (club-screen 이 만료 판정까지 한 값) */
+  swaps: SwapRequest[];
   busy: boolean;
   onConfirm: (proposalId: string, choice?: string) => void;
   onChooseAnother: (proposalId: string) => void;
@@ -171,6 +176,7 @@ function MessageItem({
             key={p.proposal.id}
             proposal={p.proposal}
             state={p.state}
+            swapRequest={findSwap(swaps, p.requestId)}
             disabled={busy}
             onConfirm={(choice) => onConfirm(p.proposal.id, choice)}
             onChooseAnother={() => onChooseAnother(p.proposal.id)}

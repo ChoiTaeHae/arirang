@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "compare-snapshot": "tsx scripts/compare-snapshot.ts",
+    "reset-demo": "tsx scripts/reset-demo.ts",
     "check:tools": "tsx --tsconfig tsconfig.json scripts/check-tools.ts"
   },
   "dependencies": {

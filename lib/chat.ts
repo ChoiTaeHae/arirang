@@ -53,7 +53,16 @@ export interface ProposalCandidate {
 export type ChatPart =
   /** 본문 글자. `**굵게**`와 줄바꿈 표시 가능 */
   | { type: "text"; text: string }
-  | { type: "action"; proposal: ActionProposal; state: ProposalState };
+  | {
+      type: "action";
+      proposal: ActionProposal;
+      state: ProposalState;
+      /**
+       * 교환 요청 카드(action.type "swap")를 확인해서 만든 `교환요청` 탭의 id.
+       * 카드가 스냅샷 swaps 에서 이 요청의 상태를 찾아 "…의 답을 기다리는 중" → 결과 글자로 바꾼다 (tasks.md 3.5)
+       */
+      requestId?: string;
+    };
 
 export interface ChatMessage {
   id: string;

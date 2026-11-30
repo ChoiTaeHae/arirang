@@ -7,7 +7,7 @@
  * 2) read○○(...)     : 구글에서 읽고 parse○○ 로 바꿈. 에이전트 도구는 필요한 탭만 이걸로 읽으면 된다
  *
  * 화면용 전체 스냅샷(readClubSnapshot)은 API 한도를 아끼려고 **파일마다 batchGet 한 번**으로 읽는다.
- *   시스템 시트 1회(탭 5개) + 배치표 시트마다 1회(신청·배치표) + 날짜목록 시트마다 1회(첫 탭)
+ *   시스템 시트 1회(탭 6개) + 배치표 시트마다 1회(신청·배치표) + 날짜목록 시트마다 1회(첫 탭)
  *   + 동방 1회(첫 탭) = 4회
  *
  * 셀 값은 UNFORMATTED_VALUE 로 받는다: 날짜는 엑셀 일련번호(46364), 시각은 하루 비율(0.625),
@@ -33,6 +33,8 @@ import type {
   Permission,
   RoomWeek,
   SheetKind,
+  SwapRequest,
+  SwapStatus,
   TimeString,
   Weekday,
 } from "@/lib/types";
@@ -41,6 +43,7 @@ import {
   DOC_KINDS,
   PERMISSIONS,
   SHEET_KINDS,
+  SWAP_STATUSES,
   WEEKDAYS,
 } from "@/lib/types";
 import { getSheetsClient, getSystemSpreadsheetId } from "@/lib/sheets/client";
@@ -57,6 +60,7 @@ export const SYSTEM_TABS = {
   docs: "문서함",
   notifications: "알림함",
   settings: "설정",
+  swaps: "교환요청",
 } as const;
 
 export const BOARD_TABS = {
@@ -283,7 +287,7 @@ export function parseDocs(rows: Rows): ClubDoc[] {
   });
 }
 
-/** 탭 `알림함`: id | 받는사람 | 내용 | 관련 | 날짜 | 생성시각 | 읽음 */
+/** 탭 `알림함`: id | 받는사람 | 내용 | 관련 | 날짜 | 생성시각 | 읽음 | 요청id */
 export function parseNotifications(rows: Rows): Notification[] {
   return tableRows(rows).flatMap((get) => {
     const id = cellText(get("id"));
@@ -299,6 +303,34 @@ export function parseNotifications(rows: Rows): Notification[] {
         date: cellDate(get("날짜")) ?? "",
         createdAt: cellText(get("생성시각")) ?? "",
         read: cellBool(get("읽음")),
+        // 교환 요청 알림만 값이 있음 (`요청id` 열이 없는 예전 시트는 모두 null)
+        requestId: cellText(get("요청id")),
+      },
+    ];
+  });
+}
+
+/**
+ * 탭 `교환요청`: id | 시트 | 요청자 | 요청자날짜 | 상대 | 상대날짜 | 상태 | 생성시각 | 처리시각
+ * 상태가 목록(대기/완료/거절/만료/취소)에 없는 줄은 건너뜀 — lib/sheets/swaps.ts 의 readSwapTable 과 같은 규칙.
+ * 만료 판정은 하지 않는다(시트에 적힌 상태 그대로). 화면은 lib/swaps.ts 의 swapStatusAt 으로 본다.
+ */
+export function parseSwapRequests(rows: Rows): SwapRequest[] {
+  return tableRows(rows).flatMap((get) => {
+    const id = cellText(get("id"));
+    const status = oneOf<SwapStatus>(SWAP_STATUSES, cellText(get("상태")));
+    if (!id || !status) return [];
+    return [
+      {
+        id,
+        sheet: cellText(get("시트")) ?? "",
+        from: cellText(get("요청자")) ?? "",
+        fromDate: cellDate(get("요청자날짜")) ?? "",
+        to: cellText(get("상대")) ?? "",
+        toDate: cellDate(get("상대날짜")) ?? "",
+        status,
+        createdAt: cellText(get("생성시각")) ?? "",
+        decidedAt: cellText(get("처리시각")),
       },
     ];
   });
@@ -569,7 +601,11 @@ export async function readSettings(): Promise<ClubSettings> {
   return parseSettings(await readSystemTab(SYSTEM_TABS.settings));
 }
 
-// --- 시스템 시트: 5개 탭 한 번에 (화면 스냅샷용) ---
+export async function readSwapRequests(): Promise<SwapRequest[]> {
+  return parseSwapRequests(await readSystemTab(SYSTEM_TABS.swaps));
+}
+
+// --- 시스템 시트: 6개 탭 한 번에 (화면 스냅샷용) ---
 
 export interface SystemData {
   members: Member[];
@@ -577,25 +613,44 @@ export interface SystemData {
   docs: ClubDoc[];
   notifications: Notification[];
   settings: ClubSettings;
+  swaps: SwapRequest[];
+}
+
+const BASE_SYSTEM_TABS = [
+  SYSTEM_TABS.members,
+  SYSTEM_TABS.linkedSheets,
+  SYSTEM_TABS.docs,
+  SYSTEM_TABS.notifications,
+  SYSTEM_TABS.settings,
+];
+
+/**
+ * `교환요청` 탭은 T4(11/30)에 생겼다. 없는 탭이 섞이면 batchGet 전체가 거절되므로,
+ * 실패하면 그 탭만 빼고 한 번 더 읽는다 (화면 전체가 멈추지 않게, swaps = [])
+ */
+async function readSystemRows(): Promise<{ base: Rows[]; swaps: Rows }> {
+  const id = getSystemSpreadsheetId();
+  try {
+    const rows = await readTabs(id, [...BASE_SYSTEM_TABS, SYSTEM_TABS.swaps]);
+    return { base: rows.slice(0, BASE_SYSTEM_TABS.length), swaps: rows[BASE_SYSTEM_TABS.length] };
+  } catch (error) {
+    console.warn(`[readSystem] '${SYSTEM_TABS.swaps}' 탭 없이 다시 읽어요.`, error);
+    return { base: await readTabs(id, BASE_SYSTEM_TABS), swaps: [] };
+  }
 }
 
 export async function readSystem(): Promise<SystemData> {
-  const [members, linkedSheets, docs, notifications, settings] = await readTabs(
-    getSystemSpreadsheetId(),
-    [
-      SYSTEM_TABS.members,
-      SYSTEM_TABS.linkedSheets,
-      SYSTEM_TABS.docs,
-      SYSTEM_TABS.notifications,
-      SYSTEM_TABS.settings,
-    ],
-  );
+  const {
+    base: [members, linkedSheets, docs, notifications, settings],
+    swaps,
+  } = await readSystemRows();
   return {
     members: parseMembers(members),
     linkedSheets: parseLinkedSheets(linkedSheets),
     docs: parseDocs(docs),
     notifications: parseNotifications(notifications),
     settings: parseSettings(settings),
+    swaps: parseSwapRequests(swaps),
   };
 }
 
@@ -650,6 +705,7 @@ export async function readClubSnapshot(): Promise<ClubSnapshot> {
     room,
     docs: system.docs,
     notifications: system.notifications,
+    swaps: system.swaps,
     fetchedAt: new Date().toISOString(),
   };
 }

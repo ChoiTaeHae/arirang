@@ -154,6 +154,8 @@ export interface ClubSnapshot {
   room: RoomWeek | null; // 동방 타임테이블 (첫 탭)
   docs: ClubDoc[];
   notifications: Notification[];
+  /** 시스템 시트 `교환요청` 탭 (시트에 적힌 그대로, 만료 처리는 서버가 채팅·수락 때 함). 탭이 없으면 [] (11/30 S4) */
+  swaps: SwapRequest[];
   fetchedAt: string; // ISO
 }
 

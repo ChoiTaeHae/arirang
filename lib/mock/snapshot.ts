@@ -263,7 +263,10 @@ export const mockSnapshot: ClubSnapshot = {
       date: "2026-12-08",
       createdAt: "2026-12-05T20:00:00+09:00",
       read: false,
+      requestId: null,
     },
   ],
+  // seed 교환요청 탭은 머리글만 있음. 가짜 모드에서 요청하면 lib/mock/swaps.ts 가 채움
+  swaps: [],
   fetchedAt: "2026-12-08T09:00:00+09:00",
 };

@@ -30,6 +30,10 @@ const IGNORE: { reason: string; match: (d: Diff) => boolean }[] = [
     reason: "알림함 — 시트는 비워 둠(시연 때 아리랑이 만듦), mock 1건은 예비 모드용",
     match: (d) => /^snapshot\.notifications(\[|$)/.test(d.path),
   },
+  {
+    reason: "교환요청 — 시트는 머리글만(시연 때 아리랑이 만듦), mock 은 비움",
+    match: (d) => /^snapshot\.swaps\[/.test(d.path) && d.mock === MISSING,
+  },
 ];
 
 function diff(a: unknown, b: unknown, path: string, out: Diff[]): void {
