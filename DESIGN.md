@@ -66,9 +66,15 @@
 
 **AgentActionCard** (에이전트가 시트를 바꾸기 전 확인)
 - `bg-canvas shadow-card rounded-lg overflow-hidden`. **연한 색 채움 + 색 테두리 금지.**
-- 맨 위 요약 줄 `bg-surface-muted px-5 py-2.5 text-[13px] text-ink-secondary`: "찬양 배치표에서 **대체 가능한 2명**을 비교했어요" + 오른쪽 "과정 보기 ⌄"(펼치면 단계 목록).
+- 맨 위 요약 줄 `bg-surface-muted px-5 py-2.5 text-[13px] text-ink-secondary`: "찬양 시트에서 **바꿀 수 있는 2명**을 찾았어요" + 오른쪽 "과정 보기 ⌄"(펼치면 단계 목록).
 - 질문 17px 700 → 맥락 한 줄 → NameChip 전 → 후 → 근거 문장(핵심만 `text-ink font-[650]`) → 버튼 줄(텍스트 버튼 + 비취 실행 버튼, 오른쪽 정렬, 넘치면 줄바꿈).
 - 데이터: `lib/types.ts`의 `AgentAction`(`summary`, `reason`, `changedCells`).
+- **후보 중에서 고르기** (`lib/chat.ts` `ActionProposal.candidates`가 있을 때, tasks.md 3.3):
+  - 요약 줄·과정 보기·질문("…을 누구로 바꿀까요?")·맥락은 같다. 칩 줄은 빠지는 사람(취소선) → 고른 사람. 고르기 전에는 화살표 오른쪽에 "고르세요"(`text-ink-muted`)만.
+  - 후보 목록: 카드 안에 가로선으로 나뉜 줄(`divide-y divide-line border-y border-line`). 한 줄 = 이름 15px 650 + 오른쪽 "N회"(`text-ink-secondary`). 순서는 도구가 준 그대로(배치 횟수 적은 순).
+  - 줄 전체가 버튼(`role="radio"`, 묶음은 `radiogroup`, ↑↓로 옮기며 고름). hover `bg-hover`. 고른 줄은 `ring-[1.5px] ring-inset ring-jade-600` 상자(`rounded-md`, 좌우를 카드 안쪽으로 4px 들임, 가로선은 줄 끝까지) + 글자 색만 `text-jade-800`(이름은 그대로 650, NameChip 들어옴과 같은 표현). **줄마다 색 바탕·카드 만들지 않기.**
+  - **처음엔 아무도 선택하지 않는다**(미리 선택 = 추천). 1순위 표시·"추천" 문구 없음. 고르기 전 실행 버튼은 배경 없이 `text-ink-muted`.
+  - 버튼 줄: "취소"(텍스트 버튼) + "변경하고 알림 보내기"(비취). "다른 사람 고르기"는 이 모양에서 쓰지 않는다. 고른 이름은 확인 요청에 같이 보낸다.
 
 **DutyTable** (배치표: 역할 × 날짜)
 - 외곽 `shadow-card rounded-lg`, 머리글 `bg-surface-muted text-[13px] font-[650] text-ink-secondary`, 이번 주 열 머리글만 `text-ink font-bold`.
@@ -78,6 +84,15 @@
   2. 강조 3초: `bg-jade-50 text-jade-800 font-bold` + `ring-[1.5px] ring-inset ring-jade-600`(NameChip "들어옴"과 같은 표현). 이후 0.6초에 걸쳐 원래대로.
   3. 바뀐 시트 탭으로 자동 전환하고 바뀐 칸이 보이게 스크롤.
   4. `prefers-reduced-motion`이면 움직임 없이 색 강조만.
+
+- **동방 행사명**: 부원 이름이 아닌 칸(행사명, 예: 기도회)도 같은 `bg-surface-muted` 블록. 글자만 `font-normal text-ink-secondary`(사람 예약은 650 `text-ink`). 다른 색·아이콘으로 구분하지 않기.
+
+**DateList** (날짜목록형 시트: 아침묵상, `sheet.kind === "날짜목록"`)
+- 세로 목록. **주(월요일 시작)마다 묶음**, 묶음 제목 "12월 2주차" 13px 650 `text-ink-muted`(주의 목요일이 속한 달로 셈 = 동방 G1과 같음).
+- **주마다 별도 카드로 묶는다**(`shadow-card rounded-lg` 목록 하나씩). 8장 금지 목록의 "같은 크기 블록 카드 나열"의 예외: 주 단위 구분이 시트 원본의 주별 테두리와 같은 뜻이라서.
+- 줄 = 날짜 "12/8 (화)"(14px) | 이름(15px), 가로선만. 빈칸 "미배치" `text-ink-muted`.
+- **이번 주 묶음만** `text-ink` + 이름 650. 다른 주는 `text-ink-secondary`, 이름 450. 탭을 열면 이번 주 묶음이 보이게 스크롤.
+- 바뀐 칸 애니메이션·강조는 DutyTable과 같은 규칙(위 1~4, 이름 칸에만).
 
 **WeekAgenda** (첫 화면 이번 주 일정)
 - 흰 패널 `shadow-card rounded-lg p-6`. 날짜 머리줄 13px 700(오늘만 `text-ink` + "오늘").
@@ -94,7 +109,8 @@
 
 - 해요체, 짧게. 느낌표·이모지 없음.
 - 실행 버튼은 결과까지: "변경하고 알림 보내기".
-- 에이전트 근거는 문장 속 굵게: "배치 횟수가 **가장 적은** 사람이에요."
+- **아리랑은 추천하지 않는다(후보는 사실만).** "가장 적은", "추천", "1순위" 같은 말로 사람을 고르지 않고, 신청 여부·그날 자리·배치 횟수 같은 사실만 보여 준다. 고르는 건 대표(또는 당사자).
+- 사실 중 핵심은 문장 속 굵게: "찬양 시트에서 **바꿀 수 있는 2명**을 찾았어요."
 - 아이콘은 `lucide-react` 선 아이콘 16px, 꼭 필요한 곳에만.
 
 ## 8. 금지 목록 (AI 티)

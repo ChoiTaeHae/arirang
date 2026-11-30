@@ -19,7 +19,7 @@ interface ChatPanelProps {
  * 대화 상태와 보내기는 useAgentChat 하나에서만 다룬다.
  */
 export function ChatPanel({ snapshot, onActionApplied }: ChatPanelProps) {
-  const { messages, status, sendMessage, confirmAction, chooseAnother } = useAgentChat({
+  const { messages, status, sendMessage, confirmAction, chooseAnother, cancelAction } = useAgentChat({
     snapshot,
     onActionApplied,
   });
@@ -57,6 +57,7 @@ export function ChatPanel({ snapshot, onActionApplied }: ChatPanelProps) {
             busy={busy}
             onConfirm={confirmAction}
             onChooseAnother={chooseAnother}
+            onCancel={cancelAction}
           />
         ))}
         {status === "submitted" && (
@@ -119,11 +120,13 @@ function MessageItem({
   busy,
   onConfirm,
   onChooseAnother,
+  onCancel,
 }: {
   message: ChatMessage;
   busy: boolean;
-  onConfirm: (proposalId: string) => void;
+  onConfirm: (proposalId: string, choice?: string) => void;
   onChooseAnother: (proposalId: string) => void;
+  onCancel: (proposalId: string) => void;
 }) {
   if (message.role === "user") {
     return (
@@ -151,8 +154,9 @@ function MessageItem({
             proposal={p.proposal}
             state={p.state}
             disabled={busy}
-            onConfirm={() => onConfirm(p.proposal.id)}
+            onConfirm={(choice) => onConfirm(p.proposal.id, choice)}
             onChooseAnother={() => onChooseAnother(p.proposal.id)}
+            onCancel={() => onCancel(p.proposal.id)}
           />
         ),
       )}

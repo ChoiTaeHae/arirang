@@ -47,3 +47,12 @@ export function formatMonthDay(date: DateString): string {
 export function referenceDate(demoDate: DateString | null): DateString {
   return demoDate ?? toDateString(new Date());
 }
+
+/**
+ * 그 날짜가 속한 주(월요일 시작)의 이름 — "12월 2주차".
+ * 주의 목요일이 속한 달로 센다 (11/30~12/6 주 = 12월 1주차, 12/7~12/13 주 = 12월 2주차 — 동방 G1과 같음).
+ */
+export function weekLabel(date: DateString): string {
+  const thursday = parseDate(mondayOf(date, 3));
+  return `${thursday.getMonth() + 1}월 ${Math.ceil(thursday.getDate() / 7)}주차`;
+}
