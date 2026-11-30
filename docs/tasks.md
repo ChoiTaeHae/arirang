@@ -41,7 +41,7 @@
     - 배치 알림은 `assignmentNotifications(snapshot, date)`
     - 시트 이름으로 분기하지 않음: 스냅샷의 `boards`/`room`, 신청 탭 유무, 머리글('역할 | 순번') 유무로 동작. `write.ts`는 날짜 머리글 `12/8 (화)`(월·일 비교)와 날짜목록형 둘 다 찾음
     - 화면 쪽 부탁: `Notification`에 `requestId` 필드가 생기면 `appendNotifications`에 `요청id` 열 연결 (지금은 빈칸으로 씀)
-- [ ] **T3. `POST /api/chat`** (3.2)
+- [x] **T3. `POST /api/chat`** (3.2) — PR #17, 시나리오 ①②③은 S1(PR #18)에서 진짜 시트로 확인
   - 완료 기준: 4장 시나리오 ①②③이 진짜 시트로 됨.
   - 진행 (11/30): `/api/chat` + `/api/chat/confirm` 완성(3.2). 진짜 v0.4 시트 + Gemini로 확인 — "한별빛 12/8 찬양 못 한대" → 후보 카드 [오은솔 0, 장하늘 1] / "12/8 배치 알림 보내줘" → 9명 카드(서도담 묶음) / "12/15 찬양 신청 받아줘" → 15명 카드 / 부원 계정은 거절 / 확인 엔드포인트의 거절 경로(잘못된 id·사람 안 고름·부원·후보 아님). **아직 안 한 것: 진짜 시트에 실제로 쓰는 확인(시연 데이터가 바뀌므로 태해 확인 후)**, 화면 연결(S1).
 
@@ -64,6 +64,7 @@
 
 **태해**
 - [ ] **T4. 교환 요청 백엔드** (3.5): `requestSwap` 도구, `POST /api/swaps/[id]`(수락·거절, LLM 없이 코드만), 만료 판정, 대표 통보.
+  - 진행 (11/30): 백엔드 완성. `npm run check:tools` 21개(교환 6개 추가). 진짜 시트 + Gemini로 강바다 요청 카드, 남의 날짜 요청 거절, `/api/swaps` 잘못된 요청 거절 확인. **남은 것: 진짜 시트에 실제로 쓰는 끝까지 확인(요청 → 수락 → 두 칸 맞바뀜), 화면 S4.**
 - [ ] **T5. `searchDocs` 도구**
 - [ ] **T6. Vercel 배포 + LLM 예비 전환** (Gemini 503·시간초과 → 한 번 재시도 → `gemini-3.5-flash` → Groq). `LLM_PROVIDER=groq`로 한 번 시연 테스트.
 
@@ -148,6 +149,13 @@ B(권한결): 알림함에서 [수락] / [거절]  → POST /api/swaps/{id} { ac
 - 수락·거절은 LLM을 거치지 않는 코드 엔드포인트. 응답은 `AgentAction`(수락 시 `changedCells` 2칸).
 - 만료: 읽을 때 `생성시각 + 24시간 < 지금`이고 `대기`면 `만료`로 바꾸고 A에게 알림.
 - 상대가 본인이거나, 같은 날짜거나, 이미 `대기` 중인 요청이 있으면 거절.
+- **구현 메모 (11/30 태해, 화면 S4용)**
+  - 카드: 채팅 도구 `tool-requestSwap` → `ActionProposal`(`action.type = "swap"`). `action.changedCells`는 **수락되면 바뀔 두 칸 미리보기**, `notifications`는 상대에게 갈 알림 미리보기. 후보 고르기 없음(`candidates` 없음).
+  - 확인: 기존 `POST /api/chat/confirm { proposalId, actor }` 그대로 → 응답 `{ action, reply, request }`. 이때 `action.changedCells = []`(칸은 아직 안 바뀜), `request` = 새로 만든 `SwapRequest`(상태 `대기`).
+  - 수락·거절: `POST /api/swaps/{requestId} { action: "accept" | "reject", actor }` → `{ action, reply, request }`. 받은 사람(`request.to`) 본인만. 수락이면 `action.changedCells` 2칸으로 칸 강조.
+  - 타입(`lib/types.ts`): `Notification.requestId?`, `SwapRequest`, `SWAP_STATUSES`, `AgentActionType`에 `"swap"` 추가.
+  - **시호 부탁**: `read.ts`가 알림함 `요청id` 열을 `Notification.requestId`로 읽어 줘야 화면에 버튼을 그릴 수 있음. 이미 처리된 요청의 버튼을 숨기려면 `교환요청` 탭 상태도 필요 → 스냅샷에 넣을지, `/api/swaps` 응답으로만 처리할지 정하기.
+  - 만료 처리는 채팅·확인·수락/거절 때 `교환요청` 탭을 읽으면서 함(`lib/agent/swap-store.ts`).
 
 ### 3.6 시트 생성 (12/2, 날짜목록형만)
 ```

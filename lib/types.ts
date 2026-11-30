@@ -70,6 +70,25 @@ export interface Notification {
   date: DateString; // 담당 날짜
   createdAt: string; // ISO
   read: boolean;
+  /** 교환 요청 알림이면 `교환요청` 탭의 id → 화면이 수락·거절 버튼을 그림. 일반 알림은 없음 (11/30 T4) */
+  requestId?: string | null;
+}
+
+/** 탭 `교환요청`의 상태 (tasks.md 3.5) */
+export const SWAP_STATUSES = ["대기", "완료", "거절", "만료", "취소"] as const;
+export type SwapStatus = (typeof SWAP_STATUSES)[number];
+
+/** 탭 `교환요청` 한 줄 — 날짜목록형(당사자 교환) 시트에서 두 사람이 날짜를 맞바꾸자는 요청 (11/30 T4) */
+export interface SwapRequest {
+  id: string; // "s-…"
+  sheet: Category; // 연결된 시트 `관련` (예: "아침묵상")
+  from: string; // 요청자 (못 하게 된 사람)
+  fromDate: DateString;
+  to: string; // 상대 (요청자가 고른 날짜의 담당자)
+  toDate: DateString;
+  status: SwapStatus;
+  createdAt: string; // ISO
+  decidedAt: string | null; // 수락·거절·만료된 시각
 }
 
 /** 탭 `설정` */
@@ -160,6 +179,7 @@ export interface ChangedCell {
 export type AgentActionType =
   | "assign" // ④ 배치 변경 / 자동 배치
   | "notify" // ③ 알림 생성
+  | "swap" // ④' 교환 요청·수락 (날짜목록형)
   | "reserve" // ② 동방 예약
   | "findDoc" // ⑥ 문서 조회
   | "closeRound" // ⑤ 회차 마감

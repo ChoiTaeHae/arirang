@@ -254,6 +254,7 @@ const NOTIFICATION_COLUMNS: Record<string, (n: Notification) => string | boolean
   날짜: (n) => n.date,
   생성시각: (n) => n.createdAt,
   읽음: (n) => n.read,
+  요청id: (n) => n.requestId ?? "",
 };
 
 /** 시스템 시트 `알림함` 탭 맨 아래에 알림을 한 줄씩 추가 (머리글 순서를 읽어서 맞춤) */

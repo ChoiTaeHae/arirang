@@ -14,8 +14,10 @@
 import type { DemoSession } from "@/lib/types";
 import { getSheetsClient, getSystemSpreadsheetId } from "@/lib/sheets/client";
 import { readClubSnapshot } from "@/lib/sheets/read";
+import { appendSwapRequest } from "@/lib/sheets/swaps";
 import { executeAction, sendNotifications } from "@/lib/agent/tools";
-import { appliedReply, resolveProposal } from "@/lib/agent/proposals";
+import { appliedReply, decodeProposalId, resolveProposal } from "@/lib/agent/proposals";
+import { syncSwaps } from "@/lib/agent/swap-store";
 
 export const maxDuration = 30;
 
@@ -43,18 +45,26 @@ export async function POST(req: Request) {
       return Response.json({ error: "부원 목록에 없는 계정이에요." }, { status: 403 });
     }
 
-    const resolved = resolveProposal(snapshot, actor, { proposalId, choice });
-    if ("error" in resolved) return Response.json({ error: resolved.error }, { status: 400 });
-
-    const { action, writesCells } = resolved;
-    if (!action.ok) return Response.json({ action, reply: appliedReply(action) });
-
     const sheets = getSheetsClient();
     const options = { systemSpreadsheetId: getSystemSpreadsheetId() };
+
+    // 교환 요청 카드면 교환요청 탭을 읽어(만료 처리 포함) 겹치는 '대기' 요청이 있는지 본다
+    const isSwap = decodeProposalId(proposalId)?.k === "swap";
+    const swaps = isSwap ? await syncSwaps(sheets, options.systemSpreadsheetId, snapshot) : null;
+
+    const resolved = resolveProposal(snapshot, actor, { proposalId, choice }, swaps?.pending ?? []);
+    if ("error" in resolved) return Response.json({ error: resolved.error }, { status: 400 });
+
+    const { action, writesCells, swapRequest } = resolved;
+    if (!action.ok) return Response.json({ action, reply: appliedReply(action) });
+
+    if (swapRequest && swaps) {
+      await appendSwapRequest(sheets, options.systemSpreadsheetId, swaps.table.header, swapRequest);
+    }
     const done = writesCells
       ? await executeAction(sheets, snapshot, action, options)
       : await sendNotifications(sheets, action, options);
-    return Response.json({ action: done, reply: appliedReply(done) });
+    return Response.json({ action: done, reply: appliedReply(done), ...(swapRequest ? { request: swapRequest } : {}) });
   } catch (error) {
     console.error("[POST /api/chat/confirm]", error);
     return Response.json({ error: "실행 중 문제가 생겼어요. 시트를 확인해 주세요." }, { status: 500 });

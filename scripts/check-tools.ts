@@ -20,6 +20,8 @@ import {
   requestApplications,
 } from "@/lib/agent/tools";
 import { josa } from "@/lib/agent/tools/korean";
+import { checkSwap, createSwapRequest, expiredRequests, planSwapAccept, rejectNotifications } from "@/lib/agent/tools/swap";
+import { proposeSwap, resolveProposal } from "@/lib/agent/proposals";
 import { appendNotifications, isSameDay, writeDutyCell } from "@/lib/sheets/write";
 
 const snap = structuredClone(mockSnapshot);
@@ -224,6 +226,85 @@ async function main() {
       writes.map((w) => w.range),
       ["'배치표'!E12", "'알림함'!A1"],
     );
+  });
+
+  // ---------------- T4 교환 요청 (강바다 12/10 ↔ 권한결 12/14)
+  const morning = snap.boards.find((b) => b.sheet.mode === "당사자 교환")!.sheet.category;
+  const bada: DemoSession = { memberId: "m06", name: "강바다", permission: "부원" };
+  const gyeol: DemoSession = { memberId: "m15", name: "권한결", permission: "부원" };
+  const swapIn = { category: morning, fromDate: "2026-12-10", toDate: "2026-12-14" };
+
+  await check("교환 요청 카드: 강바다 12/10 ↔ 권한결 12/14, 권한결에게 요청id 달린 알림", () => {
+    const p = proposeSwap(snap, bada, swapIn, []);
+    assert.ok(!("ok" in p), "카드가 나와야 함");
+    if ("ok" in p) return;
+    assert.equal(p.question, "12/10(목) 강바다 ↔ 12/14(월) 권한결 교환을 권한결에게 요청할까요?");
+    assert.equal(p.action.notifications[0].to, "권한결");
+    assert.ok(p.action.notifications[0].requestId?.startsWith("s-"));
+    console.log("     알림:", p.action.notifications[0].content);
+  });
+
+  await check("교환 요청 거절 조건: 남의 날짜·같은 날짜·지난 날짜·찬양 시트·겹치는 대기 요청", () => {
+    assert.equal(checkSwap(snap, gyeol, swapIn, []).ok, false); // 12/10은 강바다 날짜
+    assert.equal(checkSwap(snap, bada, { ...swapIn, toDate: "2026-12-10" }, []).ok, false);
+    assert.equal(checkSwap(snap, bada, { ...swapIn, toDate: "2026-12-01" }, []).ok, false);
+    assert.equal(checkSwap(snap, bada, { ...swapIn, category: praise }, []).ok, false);
+    const ok = checkSwap(snap, bada, swapIn, []);
+    assert.ok(ok.ok);
+    const { request } = createSwapRequest(snap, ok, swapIn);
+    assert.equal(checkSwap(snap, bada, swapIn, [request]).ok, false);
+  });
+
+  await check("확인(confirm): 교환요청 줄 '대기' + 알림만, 칸은 안 바뀜", () => {
+    const p = proposeSwap(snap, bada, swapIn, []);
+    if ("ok" in p) throw new Error(p.reason);
+    const r = resolveProposal(snap, bada, { proposalId: p.id }, []);
+    assert.ok(!("error" in r));
+    if ("error" in r) return;
+    assert.equal(r.writesCells, false);
+    assert.equal(r.action.changedCells.length, 0);
+    assert.equal(r.swapRequest?.status, "대기");
+    assert.equal(r.swapRequest?.to, "권한결");
+  });
+
+  await check("수락: 두 칸 맞바꿈 + 강바다·김가람(대표) 알림 / 받은 사람만 수락", () => {
+    const ok = checkSwap(snap, bada, swapIn, []);
+    assert.ok(ok.ok);
+    const { request } = createSwapRequest(snap, ok, swapIn);
+    assert.equal(planSwapAccept(snap, bada, request).ok, false); // 요청자 본인은 수락 못 함
+    const a = planSwapAccept(snap, gyeol, request);
+    assert.ok(a.ok, a.reason);
+    assert.deepEqual(
+      a.changedCells.map((c) => [c.date, c.before, c.after]),
+      [
+        ["2026-12-10", "강바다", "권한결"],
+        ["2026-12-14", "권한결", "강바다"],
+      ],
+    );
+    assert.deepEqual(a.notifications.map((n) => n.to).sort(), ["강바다", "김가람"].sort());
+    a.notifications.forEach((n) => console.log("     알림:", n.content));
+  });
+
+  await check("수락 전에 시트가 바뀌면 거절, 거절 알림은 요청자에게만, 24시간 지나면 만료", () => {
+    const ok = checkSwap(snap, bada, swapIn, []);
+    assert.ok(ok.ok);
+    const { request } = createSwapRequest(snap, ok, swapIn, new Date("2026-12-08T09:00:00+09:00"));
+    const changed = structuredClone(snap);
+    const b = changed.boards.find((x) => x.sheet.category === morning)!;
+    b.slots[0].assignees[b.dates.indexOf("2026-12-14")] = "황보람";
+    assert.equal(planSwapAccept(changed, gyeol, request).ok, false);
+    assert.deepEqual(rejectNotifications(snap, request).map((n) => n.to), ["강바다"]);
+    assert.equal(expiredRequests([request], new Date("2026-12-09T08:00:00+09:00")).length, 0);
+    assert.equal(expiredRequests([request], new Date("2026-12-09T09:30:00+09:00")).length, 1);
+  });
+
+  await check("appendNotifications: 요청id 열에 교환 요청 id", async () => {
+    writes.length = 0;
+    const p = proposeSwap(snap, bada, swapIn, []);
+    if ("ok" in p) throw new Error(p.reason);
+    await appendNotifications(fake([], []), "system", p.action.notifications);
+    const row = (writes[0].values as unknown[][])[0];
+    assert.equal(row[7], p.action.notifications[0].requestId);
   });
 
   console.log(`\n${passed}개 통과`);
