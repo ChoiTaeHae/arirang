@@ -69,6 +69,8 @@
 - 맨 위 요약 줄 `bg-surface-muted px-5 py-2.5 text-[13px] text-ink-secondary`: "찬양 시트에서 **바꿀 수 있는 2명**을 찾았어요" + 오른쪽 "과정 보기 ⌄"(펼치면 단계 목록).
 - 질문 17px 700 → 맥락 한 줄 → NameChip 전 → 후 → 근거 문장(핵심만 `text-ink font-[650]`) → 버튼 줄(텍스트 버튼 + 비취 실행 버튼, 오른쪽 정렬, 넘치면 줄바꿈).
 - 데이터: `lib/types.ts`의 `AgentAction`(`summary`, `reason`, `changedCells`).
+- **알림만 보내는 카드**(배치 알림·신청 받기, `changedCells`가 비어 있음): 칩 줄 없음, 버튼 줄은 "취소" + "알림 보내기"(비취), 끝나면 "알림을 보냈어요."
+- 실행 중에는 실행 버튼이 "처리 중…"(`bg-jade-400`, 누를 수 없음). 서버가 실행하지 않으면(`action.ok = false`) 카드에 "실행하지 못했어요.", 사유는 아리랑 답으로.
 - **후보 중에서 고르기** (`lib/chat.ts` `ActionProposal.candidates`가 있을 때, tasks.md 3.3):
   - 요약 줄·과정 보기·질문("…을 누구로 바꿀까요?")·맥락은 같다. 칩 줄은 빠지는 사람(취소선) → 고른 사람. 고르기 전에는 화살표 오른쪽에 "고르세요"(`text-ink-muted`)만.
   - 후보 목록: 카드 안에 가로선으로 나뉜 줄(`divide-y divide-line border-y border-line`). 한 줄 = 이름 15px 650 + 오른쪽 "N회"(`text-ink-secondary`). 순서는 도구가 준 그대로(배치 횟수 적은 순).

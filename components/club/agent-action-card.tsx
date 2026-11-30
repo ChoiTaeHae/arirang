@@ -44,6 +44,8 @@ export function AgentActionCard({
   const questionId = useId();
   const { action, candidates } = proposal;
   const picking = candidates !== undefined;
+  // 칸은 안 바꾸고 알림만 보내는 카드 (배치 알림·신청 받기)
+  const noticeOnly = !picking && action.changedCells.length === 0;
   const active = state === "pending" || state === "applying";
   const locked = disabled || state !== "pending";
   const canConfirm = !locked && (!picking || choice !== null);
@@ -131,11 +133,11 @@ export function AgentActionCard({
             <>
               <button
                 type="button"
-                onClick={picking ? onCancel : onChooseAnother}
+                onClick={picking || noticeOnly ? onCancel : onChooseAnother}
                 disabled={locked}
                 className={TEXT_BUTTON}
               >
-                {picking ? "취소" : "다른 사람 고르기"}
+                {picking || noticeOnly ? "취소" : "다른 사람 고르기"}
               </button>
               <button
                 type="button"
@@ -150,14 +152,22 @@ export function AgentActionCard({
                       : "pointer-events-none text-ink-muted",
                 )}
               >
-                {state === "applying" ? "변경하는 중이에요" : "변경하고 알림 보내기"}
+                {state === "applying"
+                  ? "처리 중…"
+                  : noticeOnly
+                    ? "알림 보내기"
+                    : "변경하고 알림 보내기"}
               </button>
             </>
           ) : (
             <p role="status" className="text-[13px] leading-[18px] text-ink-muted">
               {state === "applied"
-                ? "시트에 반영했어요."
-                : picking
+                ? noticeOnly
+                  ? "알림을 보냈어요."
+                  : "시트에 반영했어요."
+                : state === "failed"
+                  ? "실행하지 못했어요."
+                  : picking || noticeOnly
                   ? "바꾸지 않기로 했어요."
                   : "다른 사람을 고르기로 했어요."}
             </p>
