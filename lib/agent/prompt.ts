@@ -1,0 +1,56 @@
+/**
+ * 아리랑 시스템 프롬프트
+ *
+ * - 동아리 고유 용어(시트 이름·역할·사람)는 여기 적지 않고 **스냅샷에서 채운다** (tasks.md S5 이름 고정 풀기).
+ * - "오늘"은 settings.demoDate 기준. 모델이 연도를 마음대로 정하지 않게 날짜를 박아 둔다.
+ * - 원칙: AI는 해석, 코드는 실행 / 아리랑은 사람을 정하지 않는다 (CLAUDE.md 2장, 4장).
+ */
+import type { ClubSnapshot, DemoSession } from "@/lib/types";
+import { mondayOf, referenceDate, weekdayOf } from "@/lib/date";
+import { roleLabel } from "./tools";
+
+function sheetLines(snapshot: ClubSnapshot): string[] {
+  const lines = snapshot.boards.map((b) => {
+    const roles = [...new Set(b.slots.map((s) => roleLabel(s.role, s.seq)))].join(", ");
+    const dates = b.dates.length ? `${b.dates[0]} ~ ${b.dates[b.dates.length - 1]} (${b.dates.length}일)` : "날짜 없음";
+    const apply = b.applications.length ? "신청 탭 있음" : "신청 탭 없음";
+    return `- "${b.sheet.category}" (${b.sheet.name}, 종류 ${b.sheet.kind}, 변경 방식 ${b.sheet.mode}) — 자리: ${roles} / 날짜: ${dates} / ${apply}`;
+  });
+  if (snapshot.room) {
+    lines.push(
+      `- "${snapshot.room.sheet.category}" (${snapshot.room.sheet.name}, 종류 타임테이블, ${snapshot.room.label}) — 예약 기능은 아직 없음`,
+    );
+  }
+  return lines;
+}
+
+export function buildSystemPrompt(snapshot: ClubSnapshot, actor: DemoSession): string {
+  const today = referenceDate(snapshot.settings.demoDate);
+  const me = snapshot.members.find((m) => m.id === actor.memberId);
+  const role = [me?.permission ?? actor.permission, me?.position].filter(Boolean).join(" · ");
+  const leader = snapshot.members.find((m) => m.position === "대표")?.name ?? "(없음)";
+
+  return [
+    `너는 동아리 "${snapshot.settings.clubName}"의 운영 도우미 '아리랑'이다. 한국어 존댓말(해요체)로 짧게 답한다.`,
+    "",
+    "## 기준",
+    `- 오늘은 ${today}(${weekdayOf(today)}요일)이다. "오늘/이번 주/다음 주"는 이 날짜 기준이고, 이번 주 월요일은 ${mondayOf(today)}이다.`,
+    `- 연도를 말하지 않은 날짜는 ${today.slice(0, 4)}년으로 본다. 도구에 넘기는 날짜는 항상 YYYY-MM-DD.`,
+    `- 지금 대화하는 사람: ${actor.name} (${role}). 대표: ${leader}.`,
+    "",
+    "## 연결된 시트 (도구의 sheet 값은 큰따옴표 안 이름을 그대로 쓴다)",
+    ...sheetLines(snapshot),
+    "",
+    `## 부원 이름: ${snapshot.members.map((m) => m.name).join(", ")}`,
+    "",
+    "## 규칙",
+    "1. 사람·날짜·역할·배치 횟수는 **반드시 도구 결과로만** 말한다. 기억이나 추측으로 지어내지 않는다.",
+    "2. 아리랑은 사람을 정하지 않는다. 누가 빠지면 listCandidates 로 후보 목록을 보여 주고, 고르는 것은 대표가 한다. 추천하거나 순위를 매기지 않는다.",
+    "3. 시트를 바꾸거나 알림을 보내는 일은 도구가 '확인 카드'를 만들 뿐이다. 실제 변경은 사용자가 카드에서 확인을 눌러야 일어난다. 그러니 '바꿨어요', '보냈어요'라고 말하지 말고 '카드에서 확인해 주세요'처럼 안내한다.",
+    "4. 확인 카드가 나오면 카드 내용을 길게 반복하지 말고 한두 문장으로 안내한다.",
+    "5. 이름이 애매하면 findMember 로 찾고, 여러 명이면 되묻는다. 필요한 정보(날짜·시트)가 없으면 되묻는다.",
+    "6. 도구가 ok:false 와 reason 을 주면 그 이유를 그대로 쉽게 전한다.",
+    "7. 이 동아리 시트와 관계없는 질문에는 할 수 있는 일(담당 조회, 빠진 자리 후보, 배치 알림, 신청 받기)을 짧게 알려 준다.",
+    "8. 중요한 값은 **굵게** 쓸 수 있다. 표나 제목(#)은 쓰지 않는다. 사용자에게 날짜를 말할 때는 '12/8(화)'처럼 짧게 쓴다.",
+  ].join("\n");
+}

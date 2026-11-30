@@ -43,6 +43,7 @@
     - 화면 쪽 부탁: `Notification`에 `requestId` 필드가 생기면 `appendNotifications`에 `요청id` 열 연결 (지금은 빈칸으로 씀)
 - [ ] **T3. `POST /api/chat`** (3.2)
   - 완료 기준: 4장 시나리오 ①②③이 진짜 시트로 됨.
+  - 진행 (11/30): `/api/chat` + `/api/chat/confirm` 완성(3.2). 진짜 v0.4 시트 + Gemini로 확인 — "한별빛 12/8 찬양 못 한대" → 후보 카드 [오은솔 0, 장하늘 1] / "12/8 배치 알림 보내줘" → 9명 카드(서도담 묶음) / "12/15 찬양 신청 받아줘" → 15명 카드 / 부원 계정은 거절 / 확인 엔드포인트의 거절 경로(잘못된 id·사람 안 고름·부원·후보 아님). **아직 안 한 것: 진짜 시트에 실제로 쓰는 확인(시연 데이터가 바뀌므로 태해 확인 후)**, 화면 연결(S1).
 
 **시호**
 - [x] **S2. v0.4 형식 읽기 + 구글 시트 교체**
@@ -107,7 +108,14 @@
 ### 3.2 `POST /api/chat` — 제안 먼저, 확인 후 실행 (태해)
 - 요청 본문: AI SDK `messages` + `actor: DemoSession`.
 - 시트를 바꾸는 일은 항상 **제안 도구 → 화면 확인 → 실행 도구** 두 단계. LLM이 확인 없이 시트를 쓰는 길이 없어야 함.
-- 확인을 받는 방법(AI SDK 도구 승인 기능 vs "확인: id" 메시지)은 태해가 정하고 이 문서에 적기.
+- **확인 방법 (11/30 태해 확정)**: AI SDK 도구 승인 기능은 쓰지 않음(설치된 v7에서 지원 중단 예정). 확인은 **별도 엔드포인트 `POST /api/chat/confirm`** — LLM을 거치지 않고 코드만 실행.
+  - 요청: `{ proposalId, choice?, actor }` — `proposalId` = 카드의 `id`, `choice` = 후보 목록 카드에서 고른 이름
+  - 응답 200: `{ action: AgentAction, reply: string }` — `action.ok`가 false면 실행 안 됨(`reason`에 사유). true면 시트·알림함 기록 완료 → `changedCells`로 칸 강조, `reply`를 채팅에 한 줄 표시
+  - 응답 400/500: `{ error }`
+  - 서버는 제안을 저장하지 않음: 무엇을 할지는 `proposalId` 안에 들어 있고, 확인 때 **시트를 새로 읽어 규칙 함수로 다시 계산**한 뒤 씀(그 사이 시트가 바뀌었으면 거절).
+- **화면(useChat) 연결**: `DefaultChatTransport({ api: "/api/chat", body: { actor } })`. 패키지 `@ai-sdk/react`는 아직 설치 안 됨 → S1에서 추가(PR 설명에 이름 남기기).
+  - 제안 도구 part 이름: `tool-listCandidates`(후보 목록, `candidates` 있음), `tool-prepareAssignmentNotice`(배치 알림), `tool-requestApplications`(신청 받기). `state === "output-available"`일 때 `output`이 `ActionProposal`이면 카드로, `{ ok: false, reason }`이면 글자로.
+  - 조회 도구 `tool-getDuties`, `tool-findMember`는 화면에 그리지 않아도 됨(LLM이 결과를 글로 답함).
 - 제안 도구 결과는 `lib/chat.ts`의 `ActionProposal` 모양(`action`, `overview`, `steps`, `question`, `context`) + 아래 3.3의 `candidates`.
 - 시트를 안 바꾸는 답(조회)은 글자로. `**굵게**`는 화면이 굵게 표시.
 
