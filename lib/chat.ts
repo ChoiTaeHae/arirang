@@ -13,8 +13,11 @@ export type ChatRole = "user" | "assistant";
 /** "ready" 입력 가능 / "submitted" 답 기다리는 중 (useChat status 와 같은 이름) */
 export type ChatStatus = "ready" | "submitted" | "streaming" | "error";
 
-/** 시트를 바꾸기 전 확인 카드의 진행 상태 */
-export type ProposalState = "pending" | "applying" | "applied" | "dismissed";
+/**
+ * 시트를 바꾸기 전 확인 카드의 진행 상태
+ * - failed: 확인했지만 서버가 실행하지 않음 (권한 없음, 그 사이 시트가 바뀜 …). 사유는 아리랑 답으로
+ */
+export type ProposalState = "pending" | "applying" | "applied" | "dismissed" | "failed";
 
 /**
  * 에이전트가 시트를 바꾸자고 제안한 내용 (AgentActionCard 한 장).
@@ -56,4 +59,16 @@ export interface ChatMessage {
   id: string;
   role: ChatRole;
   parts: ChatPart[];
+}
+
+/** 아직 확인을 기다리는 카드 찾기 (이미 실행·취소한 카드는 null) */
+export function findPendingProposal(messages: ChatMessage[], proposalId: string): ActionProposal | null {
+  for (const m of messages) {
+    for (const p of m.parts) {
+      if (p.type === "action" && p.proposal.id === proposalId && p.state === "pending") {
+        return p.proposal;
+      }
+    }
+  }
+  return null;
 }

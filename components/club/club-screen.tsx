@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { AgentAction, Category } from "@/lib/types";
 import { applyActions } from "@/lib/changed-cells";
 import { useDemoSession } from "@/lib/session";
+import { USE_MOCK } from "@/lib/snapshot";
 import { Sidebar, type ClubView } from "./sidebar";
 import { InboxPanel } from "./inbox-panel";
 import { TopBar } from "./top-bar";
@@ -21,7 +22,7 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
   const { clubId } = use(params);
   const router = useRouter();
   const { session, ready: sessionReady } = useDemoSession();
-  const { snapshot: fetched, error } = useClubSnapshot(clubId);
+  const { snapshot: fetched, error, refresh } = useClubSnapshot(clubId);
   const [activeTab, setActiveTab] = useState<Category>(PANEL_TABS[0]);
   const [view, setView] = useState<ClubView>("home");
 
@@ -30,7 +31,9 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
     if (sessionReady && !session) router.replace("/");
   }, [sessionReady, session, router]);
 
-  // 가짜 데이터에서는 시트가 실제로 안 바뀌므로, 실행한 변경을 polling 결과 위에 겹쳐 보여 준다
+  // 실행한 변경을 polling 결과 위에 겹쳐 보여 준다.
+  // - 가짜 데이터: 시트가 실제로 안 바뀌므로 계속 겹침
+  // - 진짜 시트: 바로 다시 읽은 결과가 올 때까지만 겹침 (그동안 옛 값이 보이거나 애니메이션이 옛 값으로 돌지 않게)
   const [appliedActions, setAppliedActions] = useState<AgentAction[]>([]);
   // 알림함을 열어 읽은 알림 — 가짜 데이터는 polling 때마다 read:false 로 돌아오므로 화면에서 겹쳐 둔다
   // TODO: /api 가 생기면 알림함 시트의 `읽음` 칸도 같이 갱신
@@ -71,6 +74,12 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
         })),
       };
       setAppliedActions((prev) => [...prev, stamped]);
+      if (!USE_MOCK) {
+        // 5초 polling 을 기다리지 않고 바로 다시 읽기. 새 값이 오면 겹친 것은 걷어 냄
+        void refresh().finally(() =>
+          setAppliedActions((prev) => prev.filter((a) => a !== stamped)),
+        );
+      }
       const cells = action.changedCells;
       if (cells.length === 0) return;
 
@@ -94,7 +103,7 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
         window.setTimeout(() => setHighlight(null), swapMs + HIGHLIGHT_MS),
       );
     },
-    [clearHighlightTimers],
+    [clearHighlightTimers, refresh],
   );
 
   if (!snapshot || !session) {
@@ -154,7 +163,7 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
             aria-label="아리랑 채팅"
             className="flex h-[50dvh] min-h-0 shrink-0 flex-col border-b border-line lg:h-auto lg:w-[440px] lg:border-r lg:border-b-0"
           >
-            <ChatPanel snapshot={snapshot} onActionApplied={handleActionApplied} />
+            <ChatPanel snapshot={snapshot} actor={session} onActionApplied={handleActionApplied} />
           </section>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">

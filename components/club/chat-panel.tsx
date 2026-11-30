@@ -2,15 +2,23 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ChatMessage } from "@/lib/chat";
-import type { AgentAction, ClubSnapshot } from "@/lib/types";
-import { QUICK_COMMANDS } from "@/lib/mock/chat";
+import type { AgentAction, ClubSnapshot, DemoSession } from "@/lib/types";
+import { QUICK_COMMANDS as MOCK_QUICK_COMMANDS } from "@/lib/mock/chat";
+import { USE_MOCK } from "@/lib/snapshot";
 import { AgentActionCard } from "./agent-action-card";
 import { RichText } from "./rich-text";
 import { useAgentChat } from "./use-agent-chat";
 import { cn } from "@/lib/utils";
 
+/** 채팅 입력창 위 빠른 명령. 진짜 아리랑에는 동방 도구가 아직 없어서 배치 알림으로 */
+const QUICK_COMMANDS: readonly string[] = USE_MOCK
+  ? MOCK_QUICK_COMMANDS
+  : ["이번 주 담당자 알려줘", "한별빛 12/8 찬양 못 한대", "12/8 배치 알림 보내줘"];
+
 interface ChatPanelProps {
   snapshot: ClubSnapshot;
+  /** 로그인한 계정 — 아리랑 요청에 같이 보냄 */
+  actor: DemoSession;
   onActionApplied: (action: AgentAction) => void;
 }
 
@@ -18,9 +26,10 @@ interface ChatPanelProps {
  * 동아리 메인 왼쪽 아리랑 채팅 — 메시지 목록(스크롤) + 빠른 명령 + 입력창.
  * 대화 상태와 보내기는 useAgentChat 하나에서만 다룬다.
  */
-export function ChatPanel({ snapshot, onActionApplied }: ChatPanelProps) {
+export function ChatPanel({ snapshot, actor, onActionApplied }: ChatPanelProps) {
   const { messages, status, sendMessage, confirmAction, chooseAnother, cancelAction } = useAgentChat({
     snapshot,
+    actor,
     onActionApplied,
   });
   const [draft, setDraft] = useState("");
