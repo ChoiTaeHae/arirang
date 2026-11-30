@@ -10,7 +10,8 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { Category, ClubSnapshot, DemoSession, SwapRequest } from "@/lib/types";
-import { findMember, getDuties, roleLabel } from "./tools";
+import { DOC_KINDS } from "@/lib/types";
+import { findMember, getDuties, roleLabel, searchDocs } from "./tools";
 import { proposeApplications, proposeAssignmentNotice, proposeCandidates, proposeSwap } from "./proposals";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD");
@@ -98,6 +99,16 @@ export function createChatTools(snapshot: ClubSnapshot, actor: DemoSession, pend
         if (!known(s)) return unknownSheet(s);
         return proposeApplications(snapshot, actor, { category: s, date: d, deadline });
       },
+    }),
+
+    searchDocs: tool({
+      description:
+        "동아리 문서함(입회원서, 회칙, 공지, 시트 링크 등)에서 문서를 찾아 제목·링크·설명을 돌려준다. 링크는 이 결과에 있는 것만 쓴다.",
+      inputSchema: z.object({
+        query: z.string().describe("찾을 말만 (예: '입회원서', '회비', '회칙')"),
+        kind: z.enum(DOC_KINDS).optional().describe("분류로 거를 때만"),
+      }),
+      execute: async ({ query, kind }) => searchDocs(snapshot, query, kind),
     }),
 
     requestSwap: tool({

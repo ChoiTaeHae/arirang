@@ -65,7 +65,9 @@
 **태해**
 - [ ] **T4. 교환 요청 백엔드** (3.5): `requestSwap` 도구, `POST /api/swaps/[id]`(수락·거절, LLM 없이 코드만), 만료 판정, 대표 통보.
   - 진행 (11/30): 백엔드 완성. `npm run check:tools` 21개(교환 6개 추가). 진짜 시트 + Gemini로 강바다 요청 카드, 남의 날짜 요청 거절, `/api/swaps` 잘못된 요청 거절 확인. **남은 것: 진짜 시트에 실제로 쓰는 끝까지 확인(요청 → 수락 → 두 칸 맞바뀜), 화면 S4.**
-- [ ] **T5. `searchDocs` 도구**
+- [x] **T5. `searchDocs` 도구**
+  - 결과 (11/30): `lib/agent/tools/docs.ts` + 채팅 도구 `searchDocs`. 문서함의 제목·설명·분류로 찾고, 링크는 시트 값 그대로(LLM이 지어내지 않음). 못 찾으면 `{ ok: false, reason, suggestions: 문서 제목들 }`. `check:tools` 23개, 진짜 시트 + Gemini로 "입회원서 어딨어?" → 입회원서 링크 / "회비 안내 있어?" → 회비 납부 안내 / "졸업앨범" → 못 찾음 + 목록 확인.
+  - S6 참고: part `tool-searchDocs`의 `output`이 `{ ok: true, docs: ClubDoc[] }`이면 링크 카드로 그릴 수 있음. 아리랑 답에도 url이 한 줄로 들어감(화면이 마크다운 링크를 안 그려서 `[제목](url)`은 쓰지 않게 함).
 - [ ] **T6. Vercel 배포 + LLM 예비 전환** (Gemini 503·시간초과 → 한 번 재시도 → `gemini-3.5-flash` → Groq). `LLM_PROVIDER=groq`로 한 번 시연 테스트.
 
 **시호**

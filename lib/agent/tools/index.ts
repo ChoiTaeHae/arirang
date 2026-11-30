@@ -18,3 +18,4 @@ export {
   type NotificationRequest,
 } from "./notifications";
 export { executeAction, sendNotifications } from "./execute";
+export { searchDocs, type SearchDocsResult } from "./docs";
