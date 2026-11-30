@@ -33,9 +33,10 @@
   --color-jade-600: var(--jade-600);
   --color-jade-800: var(--jade-800);
   --color-jade-900: var(--jade-900);
-  --color-praise: var(--praise-fg);
-  --color-morning: var(--morning-fg);
-  --color-room: var(--room-fg);
+  /* 카테고리 글자색: 연결된 시트 순서대로 cat-1·2·3, 4번째부터 다시 cat-1 (lib/linked-sheets.ts categoryTone) */
+  --color-cat-1: var(--cat-1-fg);
+  --color-cat-2: var(--cat-2-fg);
+  --color-cat-3: var(--cat-3-fg);
   --color-notice: var(--notice-fg);
   --color-danger: var(--danger-fg);
   --color-danger-bg: var(--danger-bg);
@@ -142,9 +143,9 @@
   --jade-600: #386652;
   --jade-800: #254537;
   --jade-900: #172b22;
-  --praise-fg: #7c2d4c;
-  --morning-fg: #6f430b;
-  --room-fg: #164a7a;
+  --cat-1-fg: #7c2d4c;
+  --cat-2-fg: #6f430b;
+  --cat-3-fg: #164a7a;
   --notice-fg: #7f3419;
   --danger-fg: #b42318;
   --danger-bg: #fdecea;

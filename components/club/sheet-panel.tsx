@@ -3,6 +3,7 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import type { Category, ChangedCell, ClubSnapshot, DutyBoard, Member, RoomWeek } from "@/lib/types";
 import { isDutyCell } from "@/lib/changed-cells";
+import { isRoomCategory, linkedSheetsOf } from "@/lib/linked-sheets";
 import {
   formatMonthDay,
   formatShortDate,
@@ -21,12 +22,24 @@ import {
 } from "./duty-table";
 import { DateList, type DateListItem } from "./date-list";
 
-/** 패널 탭 순서 (DESIGN.md 5장: 찬양 · 아침묵상 · 동방) */
-export const PANEL_TABS: Category[] = ["찬양", "아침묵상", "동방"];
+/**
+ * 패널 탭 = 연결된 시트 순서 (boards 다음 room). 탭 이름은 시트 짧은 이름(`관련`).
+ * 시트를 하나 더 연결하거나 이름을 바꿔도 코드 수정 없이 탭이 따라 바뀐다.
+ */
+export function panelTabs(snapshot: ClubSnapshot): Category[] {
+  return linkedSheetsOf(snapshot).map((s) => s.category);
+}
+
+/** 고른 탭이 없어졌으면(시트 이름 변경·연결 해제) 첫 탭으로 */
+export function resolveTab(snapshot: ClubSnapshot, tab: Category | null): Category | null {
+  const tabs = panelTabs(snapshot);
+  return tab !== null && tabs.includes(tab) ? tab : (tabs[0] ?? null);
+}
 
 interface SheetPanelProps {
   snapshot: ClubSnapshot;
-  activeTab: Category;
+  /** resolveTab 으로 고른 탭. 연결된 시트가 하나도 없으면 null */
+  activeTab: Category | null;
   onTabChange: (tab: Category) => void;
   /** 에이전트가 방금 바꾼 칸과 강조 단계 (시간 진행은 부모가 관리) */
   highlight?: CellHighlight | null;
@@ -48,6 +61,7 @@ export function SheetPanel({
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const tabPanelRef = useRef<HTMLDivElement>(null);
   const today = referenceDate(snapshot.settings.demoDate);
+  const tabs = panelTabs(snapshot);
 
   // 새 강조가 시작되면 (부모가 탭을 바꾼 뒤) 바뀐 칸이 보이게 스크롤
   const highlightId = highlight?.id;
@@ -62,10 +76,11 @@ export function SheetPanel({
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
-    const current = PANEL_TABS.indexOf(activeTab);
+    if (tabs.length === 0) return;
+    const current = activeTab === null ? 0 : tabs.indexOf(activeTab);
     const step = e.key === "ArrowRight" ? 1 : -1;
-    const next = (current + step + PANEL_TABS.length) % PANEL_TABS.length;
-    onTabChange(PANEL_TABS[next]);
+    const next = (current + step + tabs.length) % tabs.length;
+    onTabChange(tabs[next]);
     tabRefs.current[next]?.focus();
   }
 
@@ -77,7 +92,7 @@ export function SheetPanel({
         onKeyDown={handleKeyDown}
         className="flex shrink-0 gap-6 border-b border-line px-8"
       >
-        {PANEL_TABS.map((tab, i) => {
+        {tabs.map((tab, i) => {
           const selected = tab === activeTab;
           return (
             <button
@@ -109,15 +124,14 @@ export function SheetPanel({
         ref={tabPanelRef}
         role="tabpanel"
         id="sheet-tabpanel"
-        aria-labelledby={`sheet-tab-${PANEL_TABS.indexOf(activeTab)}`}
+        aria-labelledby={activeTab === null ? undefined : `sheet-tab-${tabs.indexOf(activeTab)}`}
         className="min-h-0 flex-1 overflow-y-auto px-8 py-6"
       >
-        <PanelBody
-          snapshot={snapshot}
-          tab={activeTab}
-          today={today}
-          highlight={highlight}
-        />
+        {activeTab === null ? (
+          <EmptyNote>아직 연결된 시트가 없어요.</EmptyNote>
+        ) : (
+          <PanelBody snapshot={snapshot} tab={activeTab} today={today} highlight={highlight} />
+        )}
       </div>
     </section>
   );
@@ -134,8 +148,7 @@ function PanelBody({
   today: string;
   highlight: CellHighlight | null;
 }) {
-  if (tab === "동방") {
-    if (!snapshot.room) return <EmptyNote>이번 주 동방 타임테이블이 아직 없어요.</EmptyNote>;
+  if (snapshot.room && isRoomCategory(snapshot, tab)) {
     return (
       <RoomView
         room={snapshot.room}
@@ -195,7 +208,7 @@ function BoardView({
   );
 }
 
-/** 날짜목록형(아침묵상): 자리 하나("담당")를 날짜별 세로 목록으로 (tasks.md 3.1) */
+/** 날짜목록형: 자리 하나("담당")를 날짜별 세로 목록으로 (tasks.md 3.1) */
 function DateListView({
   board,
   today,
@@ -242,7 +255,7 @@ function RoomView({
   const todayWeekday = weekdayOf(today);
   const memberNames = new Set(members.map((m) => m.name));
 
-  // 동방 타임테이블 현재 탭 = 기준일이 속한 주 (설정 `현재주차`). 요일 머리글 날짜는 그 주 월요일부터 계산
+  // 타임테이블 현재 탭 = 기준일이 속한 주 (설정 `현재주차`). 요일 머리글 날짜는 그 주 월요일부터 계산
   const columns: DutyTableColumn[] = room.days.map((day, d) => ({
     key: day,
     label: `${day} ${formatMonthDay(mondayOf(today, d))}`,
@@ -258,7 +271,7 @@ function RoomView({
   }
   // 바뀐 칸이 합쳐진 블록 안에 있으면 블록(맨 위 칸)을 강조
   for (const c of highlight?.cells ?? []) {
-    if (!highlight || c.category !== "동방" || !c.day || !c.time) continue;
+    if (!highlight || c.category !== room.sheet.category || !c.day || !c.time) continue;
     let t = room.times.indexOf(c.time);
     const d = room.days.indexOf(c.day);
     if (t < 0 || d < 0) continue;

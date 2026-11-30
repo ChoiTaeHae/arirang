@@ -18,7 +18,6 @@
  * 월이 작아지면(12월 → 1월) 다음 해로 넘긴다 → createYearResolver
  */
 import type {
-  Category,
   ChangeMode,
   ClubDoc,
   ClubSettings,
@@ -38,7 +37,6 @@ import type {
   Weekday,
 } from "@/lib/types";
 import {
-  CATEGORIES,
   CHANGE_MODES,
   DOC_KINDS,
   PERMISSIONS,
@@ -256,13 +254,13 @@ const DEFAULT_MODE: Record<SheetKind, ChangeMode> = {
 
 /**
  * 탭 `연결된 시트`: 이름 | 종류 | 변경 방식 | 시트ID | 관련
- * 종류·관련이 목록에 없는 줄은 건너뜀. 변경 방식이 비었거나 목록에 없으면 종류의 기본값.
+ * 종류가 목록에 없거나 관련(시트 짧은 이름)이 빈 줄은 건너뜀. 변경 방식이 비었거나 목록에 없으면 종류의 기본값.
  */
 export function parseLinkedSheets(rows: Rows): LinkedSheet[] {
   return tableRows(rows).flatMap((get) => {
     const name = cellText(get("이름"));
     const kind = oneOf<SheetKind>(SHEET_KINDS, cellText(get("종류")));
-    const category = oneOf<Category>(CATEGORIES, cellText(get("관련")));
+    const category = cellText(get("관련"));
     if (!name || !kind || !category) return [];
     const mode = oneOf<ChangeMode>(CHANGE_MODES, cellText(get("변경 방식"))) ?? DEFAULT_MODE[kind];
     return [{ name, kind, mode, sheetId: cellText(get("시트ID")) ?? "", category }];
@@ -290,7 +288,7 @@ export function parseNotifications(rows: Rows): Notification[] {
   return tableRows(rows).flatMap((get) => {
     const id = cellText(get("id"));
     const to = cellText(get("받는사람"));
-    const category = oneOf<Category>(CATEGORIES, cellText(get("관련")));
+    const category = cellText(get("관련"));
     if (!id || !to || !category) return [];
     return [
       {
@@ -307,7 +305,7 @@ export function parseNotifications(rows: Rows): Notification[] {
 }
 
 /**
- * 탭 `설정`: 키 | 값 (동아리이름, 찬양요일, 시연기준일)
+ * 탭 `설정`: 키 | 값 (동아리이름, 시연기준일). 시트에 남은 다른 키(예전 요일 설정 등)는 읽지 않는다 (v0.4.1)
  * v0.4에서 `현재주차` 키는 없어지고 currentWeek 는 동방 G1에서 채운다(readClubSnapshot).
  * 예전 시트에 `현재주차`가 남아 있으면 G1이 비었을 때만 쓰인다.
  */
@@ -320,7 +318,6 @@ export function parseSettings(rows: Rows): ClubSettings {
   return {
     clubName: cellText(values.get("동아리이름")) ?? "",
     currentWeek: cellText(values.get("현재주차")) ?? "",
-    worshipDay: oneOf<Weekday>(WEEKDAYS, cellText(values.get("찬양요일"))) ?? "화",
     demoDate: cellDate(values.get("시연기준일")),
   };
 }

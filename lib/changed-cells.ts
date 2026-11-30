@@ -1,4 +1,5 @@
 import type { AgentAction, ChangedCell, ClubSnapshot, DutySlot } from "@/lib/types";
+import { isRoomCategory } from "@/lib/linked-sheets";
 
 /** 배치표의 한 칸(시트 종류 · 날짜 · 역할 · 순번)이 이 ChangedCell 인지 */
 export function isDutyCell(
@@ -28,7 +29,8 @@ export function applyActions(snapshot: ClubSnapshot, actions: AgentAction[]): Cl
 
   for (const action of actions) {
     for (const cell of action.changedCells) {
-      if (cell.category === "동방") {
+      // 타임테이블 시트의 칸 (시트 이름이 아니라 snapshot.room 의 시트인지로 구분)
+      if (isRoomCategory(next, cell.category)) {
         const room = next.room;
         if (!room || !cell.day || !cell.time) continue;
         const t = room.times.indexOf(cell.time);
