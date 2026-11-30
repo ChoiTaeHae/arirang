@@ -65,6 +65,7 @@ export async function POST(req: Request) {
     messages: await convertToModelMessages(messages),
     tools: createChatTools(snapshot, actor, pending),
     stopWhen: isStepCount(5),
+    maxRetries: 0, // 재시도·예비 모델은 lib/llm.ts 가 처리
   });
 
   return createUIMessageStreamResponse({
