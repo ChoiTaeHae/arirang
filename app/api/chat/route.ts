@@ -16,8 +16,10 @@ import {
   toUIMessageStream,
   type UIMessage,
 } from "ai";
-import type { DemoSession } from "@/lib/types";
+import type { DemoSession, SwapRequest } from "@/lib/types";
+import { getSheetsClient, getSystemSpreadsheetId } from "@/lib/sheets/client";
 import { readClubSnapshot } from "@/lib/sheets/read";
+import { syncSwaps } from "@/lib/agent/swap-store";
 import { getModel } from "@/lib/llm";
 import { buildSystemPrompt } from "@/lib/agent/prompt";
 import { createChatTools } from "@/lib/agent/chat-tools";
@@ -42,8 +44,13 @@ export async function POST(req: Request) {
   }
 
   let snapshot;
+  let pending: SwapRequest[] = [];
   try {
     snapshot = await readClubSnapshot();
+    // 교환 시트가 있을 때만 교환요청 탭을 읽는다 (만료 처리 포함)
+    if (snapshot.boards.some((b) => b.sheet.mode === "당사자 교환")) {
+      pending = (await syncSwaps(getSheetsClient(), getSystemSpreadsheetId(), snapshot)).pending;
+    }
   } catch (error) {
     console.error("[POST /api/chat] 시트 읽기 실패", error);
     return Response.json({ error: "구글 시트를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요." }, { status: 500 });
@@ -56,7 +63,7 @@ export async function POST(req: Request) {
     model: getModel(),
     instructions: buildSystemPrompt(snapshot, actor),
     messages: await convertToModelMessages(messages),
-    tools: createChatTools(snapshot, actor),
+    tools: createChatTools(snapshot, actor, pending),
     stopWhen: isStepCount(5),
   });
 

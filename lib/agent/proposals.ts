@@ -9,9 +9,12 @@
  *  - assign : 빠진 자리 후보 목록 → 대표가 고름(choice) → assignDuty → executeAction
  *  - notify : 배치 알림 → sendNotifications
  *  - apply  : 신청 받기 알림 → sendNotifications
+ *  - swap   : 날짜목록 교환 요청 → 교환요청 탭 '대기' 줄 + 상대에게 알림 (칸은 상대가 수락할 때 /api/swaps/[id] 에서)
  */
 import type { ActionProposal } from "@/lib/chat";
-import type { AgentAction, Category, ClubSnapshot, DateString, DemoSession } from "@/lib/types";
+import type { AgentAction, Category, ClubSnapshot, DateString, DemoSession, SwapRequest } from "@/lib/types";
+import { checkSwap, createSwapRequest, findSwapBoard } from "./tools/swap";
+import { formatNoticeDate } from "./tools/notifications";
 import { formatMonthDay } from "@/lib/date";
 import {
   assignDuty,
@@ -30,7 +33,8 @@ import { joinAnd, josa } from "./tools/korean";
 export type ProposalPlan =
   | { k: "assign"; c: Category; d: DateString; r: string; s: number | null; f: string }
   | { k: "notify"; d: DateString; c?: Category }
-  | { k: "apply"; c: Category; d?: DateString; dl?: string };
+  | { k: "apply"; c: Category; d?: DateString; dl?: string }
+  | { k: "swap"; c: Category; fd: DateString; td: DateString };
 
 /** 계획을 id 로 (base64url JSON). 같은 제안이 여러 번 나와도 카드마다 다르게 끝에 난수 */
 export function encodeProposalId(plan: ProposalPlan): string {
@@ -147,6 +151,52 @@ export function proposeApplications(
   };
 }
 
+/**
+ * 날짜목록 교환 요청 카드 — 요청자는 대화하는 사람 본인, 상대 날짜는 요청자가 고른다.
+ * action.changedCells 는 **상대가 수락하면** 바뀔 두 칸 미리보기. 확인하면 요청만 만들어지고 칸은 그대로.
+ */
+export function proposeSwap(
+  snapshot: ClubSnapshot,
+  actor: DemoSession,
+  input: { category: Category; fromDate: DateString; toDate: DateString },
+  pending: SwapRequest[],
+): ProposalResult {
+  const check = checkSwap(snapshot, actor, input, pending);
+  if (!check.ok) return check;
+  const { from, to, board } = check;
+  const fd = formatNoticeDate(input.fromDate);
+  const td = formatNoticeDate(input.toDate);
+  const role = board.slots[0]?.role ?? "담당";
+  const { notifications } = createSwapRequest(snapshot, check, input);
+  return {
+    id: encodeProposalId({ k: "swap", c: input.category, fd: input.fromDate, td: input.toDate }),
+    overview: `${input.category} 목록에서 ${td} 담당 **${to}**에게 보낼 교환 요청을 만들었어요`,
+    steps: [
+      `${fd} ${input.category} 담당이 ${from}인 것을 확인했어요.`,
+      `${td} 담당은 ${josa(to, "이에요/예요")}.`,
+      `${josa(to, "이/가")} 수락해야 두 날짜가 맞바뀌어요. 바뀌면 대표에게도 알려요.`,
+      `${to}에게 갈 알림: ${notifications[0]?.content ?? ""}`,
+    ],
+    question: `${fd} ${from} ↔ ${td} ${to} 교환을 ${to}에게 요청할까요?`,
+    context: `${josa(from, "이/가")} ${fd} ${input.category}에 못 한다고 했어요.`,
+    action: {
+      type: "swap",
+      ok: true,
+      summary: `${input.category} ${fd} ${from} ↔ ${td} ${to} 교환 요청`,
+      changedCells: [
+        { category: input.category, date: input.fromDate, role, seq: null, before: from, after: to },
+        { category: input.category, date: input.toDate, role, seq: null, before: to, after: from },
+      ],
+      notifications,
+    },
+  };
+}
+
+/** 같은 시트가 교환 시트인지 (도구 입력 검사용) */
+export function isSwapSheet(snapshot: ClubSnapshot, category: Category): boolean {
+  return findSwapBoard(snapshot, category) !== null;
+}
+
 /* ------------------------------------------------------------ 확인 후 */
 
 export interface ResolveInput {
@@ -155,17 +205,52 @@ export interface ResolveInput {
   choice?: string;
 }
 
+export type Resolved =
+  | {
+      action: AgentAction;
+      /** true: 칸을 바꿈(executeAction) / false: 알림만(sendNotifications) */
+      writesCells: boolean;
+      /** 교환 요청이면 교환요청 탭에 추가할 줄 */
+      swapRequest?: SwapRequest;
+    }
+  | { error: string };
+
 /**
  * 확인이 오면 **최신 스냅샷**으로 실행할 AgentAction 을 다시 계산한다 (아직 시트에 쓰지 않음).
  * 실행은 호출한 쪽(/api/chat/confirm)이 executeAction / sendNotifications 로.
+ * pending = 교환요청 탭의 '대기' 요청 (교환 요청 확인 때 겹침 검사용)
  */
 export function resolveProposal(
   snapshot: ClubSnapshot,
   actor: DemoSession,
   input: ResolveInput,
-): { action: AgentAction; writesCells: boolean } | { error: string } {
+  pending: SwapRequest[] = [],
+): Resolved {
   const plan = decodeProposalId(input.proposalId);
   if (!plan) return { error: "확인할 카드를 찾지 못했어요. 다시 요청해 주세요." };
+
+  if (plan.k === "swap") {
+    const swapInput = { category: plan.c, fromDate: plan.fd, toDate: plan.td };
+    const check = checkSwap(snapshot, actor, swapInput, pending);
+    if (!check.ok) {
+      return {
+        action: { type: "swap", ok: false, summary: "교환 요청", reason: check.reason, changedCells: [], notifications: [] },
+        writesCells: false,
+      };
+    }
+    const { request, notifications } = createSwapRequest(snapshot, check, swapInput);
+    return {
+      action: {
+        type: "swap",
+        ok: true,
+        summary: `${plan.c} ${formatNoticeDate(plan.fd)} ${request.from} ↔ ${formatNoticeDate(plan.td)} ${request.to} 교환 요청`,
+        changedCells: [], // 칸은 상대가 수락할 때 바뀜
+        notifications,
+      },
+      writesCells: false,
+      swapRequest: request,
+    };
+  }
 
   if (plan.k === "assign") {
     if (!input.choice) return { error: "바꿀 사람을 골라 주세요." };
@@ -195,6 +280,9 @@ export function resolveProposal(
 export function appliedReply(action: AgentAction): string {
   if (!action.ok) return action.reason ?? "실행하지 못했어요.";
   const names = [...new Set(action.notifications.map((n) => n.to))];
+  if (action.type === "swap" && action.changedCells.length === 0) {
+    return `${joinAnd(names)}에게 교환 요청을 보냈어요. 수락하면 날짜가 바뀌고 알려 드릴게요.`;
+  }
   const sent = names.length ? `${joinAnd(names)}에게 알림을 보냈어요.` : "";
   const note = action.reason ? ` (${action.reason})` : "";
   if (action.changedCells.length) return `바꿨어요: **${action.summary}**. ${sent}${note}`.trim();

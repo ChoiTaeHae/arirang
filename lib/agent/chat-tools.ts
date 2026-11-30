@@ -9,13 +9,14 @@
  */
 import { tool } from "ai";
 import { z } from "zod";
-import type { Category, ClubSnapshot, DemoSession } from "@/lib/types";
+import type { Category, ClubSnapshot, DemoSession, SwapRequest } from "@/lib/types";
 import { findMember, getDuties, roleLabel } from "./tools";
-import { proposeApplications, proposeAssignmentNotice, proposeCandidates } from "./proposals";
+import { proposeApplications, proposeAssignmentNotice, proposeCandidates, proposeSwap } from "./proposals";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD");
 
-export function createChatTools(snapshot: ClubSnapshot, actor: DemoSession) {
+/** pending = 교환요청 탭의 '대기' 요청 (만료 전) */
+export function createChatTools(snapshot: ClubSnapshot, actor: DemoSession, pending: SwapRequest[] = []) {
   const sheetNames: string[] = [
     ...snapshot.boards.map((b) => b.sheet.category),
     ...(snapshot.room ? [snapshot.room.sheet.category] : []),
@@ -96,6 +97,20 @@ export function createChatTools(snapshot: ClubSnapshot, actor: DemoSession) {
       execute: async ({ sheet: s, date: d, deadline }) => {
         if (!known(s)) return unknownSheet(s);
         return proposeApplications(snapshot, actor, { category: s, date: d, deadline });
+      },
+    }),
+
+    requestSwap: tool({
+      description:
+        "당사자 교환 시트(날짜마다 한 사람)에서, 대화하는 사람 본인의 날짜(fromDate)를 다른 사람의 날짜(toDate)와 맞바꾸자는 요청 카드를 만든다. 상대 날짜는 사용자가 고른 것만 쓴다(아리랑이 정하지 않음). 상대가 수락해야 실제로 바뀐다. 상대 날짜를 모르면 먼저 getDuties 로 그 시트의 남은 날짜와 담당자를 보여 주고 고르게 한다.",
+      inputSchema: z.object({
+        sheet,
+        fromDate: date.describe("본인이 못 하는 날짜 YYYY-MM-DD"),
+        toDate: date.describe("바꾸고 싶은 상대 날짜 YYYY-MM-DD"),
+      }),
+      execute: async ({ sheet: s, fromDate, toDate }) => {
+        if (!known(s)) return unknownSheet(s);
+        return proposeSwap(snapshot, actor, { category: s, fromDate, toDate }, pending);
       },
     }),
   };
