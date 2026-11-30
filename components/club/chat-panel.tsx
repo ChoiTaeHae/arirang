@@ -7,6 +7,7 @@ import { findSwap } from "@/lib/swaps";
 import { QUICK_COMMANDS as MOCK_QUICK_COMMANDS } from "@/lib/mock/chat";
 import { USE_MOCK } from "@/lib/snapshot";
 import { AgentActionCard } from "./agent-action-card";
+import { DocList } from "./doc-row";
 import { RichText } from "./rich-text";
 import { useAgentChat } from "./use-agent-chat";
 import { cn } from "@/lib/utils";
@@ -162,7 +163,7 @@ function MessageItem({
     );
   }
 
-  // 아리랑 답 = 말풍선 없이 본문 글자. 시트 변경 제안은 카드로
+  // 아리랑 답 = 말풍선 없이 본문 글자. 시트 변경 제안은 카드로, 찾은 문서는 문서 줄 목록으로
   return (
     <div className="space-y-3">
       <span className="sr-only">아리랑: </span>
@@ -171,6 +172,8 @@ function MessageItem({
           <p key={i} className="text-[15px] leading-[23px] whitespace-pre-line text-ink">
             <RichText text={p.text} />
           </p>
+        ) : p.type === "docs" ? (
+          <DocList key={i} docs={p.docs} />
         ) : (
           <AgentActionCard
             key={p.proposal.id}

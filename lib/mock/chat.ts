@@ -2,7 +2,8 @@
  * 시연용 가짜 대화 — /api/chat(아리랑 에이전트)이 붙기 전까지 채팅 화면이 씀.
  *
  * - 빠른 명령 4개("이번 주 담당자 알려줘" / "한별빛 12/8 찬양 못 한대" / "목요일 3시 동방 비어?" /
- *   "12/10 아침묵상 못 해. 12/14랑 바꾸고 싶어")에만 답한다. 교환 요청은 날짜 두 개 + "바꾸/교환"이면 어느 날짜든 받는다.
+ *   "12/10 아침묵상 못 해. 12/14랑 바꾸고 싶어" / "입회원서 어딨어?")에만 답한다.
+ *   문서는 말 속에 문서함 문서 제목이 있을 때만 searchDocs(진짜 도구와 같은 코드)로 찾아 문서 줄로 보여 준다. 교환 요청은 날짜 두 개 + "바꾸/교환"이면 어느 날짜든 받는다.
  *   시트 짧은 이름("찬양" 등)은 snapshot.ts 의 연결된 시트에서 꺼내 쓴다.
  * - 답에 나오는 사람·순번은 lib/mock/snapshot.ts(seed) 기준. 이름은 모두 가상.
  * - 진짜 에이전트에서는 후보 목록을 규칙 기반 도구(listCandidates)가 만들고, 대표가 고르면 assignDuty 가 바꾼다 (CLAUDE.md 2장).
@@ -13,6 +14,7 @@ import { formatShortDate, isSameWeek, referenceDate } from "@/lib/date";
 import { checkSwap, createSwapRequest, swapBoards } from "@/lib/agent/tools/swap";
 import { formatNoticeDate } from "@/lib/agent/tools/notifications";
 import { josa } from "@/lib/agent/tools/korean";
+import { searchDocs } from "@/lib/agent/tools/docs";
 import { mockSnapshot } from "@/lib/mock/snapshot";
 
 /**
@@ -29,6 +31,7 @@ export const QUICK_COMMANDS: readonly string[] = [
   `한별빛 12/8 ${BOARD_CAT} 못 한대`,
   `목요일 3시 ${ROOM_CAT} 비어?`,
   ...(SWAP_CAT ? [`12/10 ${SWAP_CAT} 못 해. 12/14랑 바꾸고 싶어`] : []),
+  ...(mockSnapshot.docs.some((d) => d.title === "입회원서") ? ["입회원서 어딨어?"] : []),
 ];
 
 const TARGET = { date: "2026-12-08", role: "싱어", seq: 1 } as const;
@@ -153,6 +156,8 @@ export function mockReply(
 
   const swap = replySwap(q, snapshot, actor, pendingSwaps);
   if (swap) return swap;
+  const docs = replyDocs(input, q, snapshot);
+  if (docs) return docs;
   if (q.includes("한별빛") && q.includes("못")) return replyReassign(snapshot);
   if (q.includes("담당")) return [text(replyThisWeek(snapshot))];
   if (ROOM_CAT && q.includes(ROOM_CAT.replace(/\s+/g, ""))) {
@@ -168,6 +173,22 @@ export function mockReply(
       `지금은 시연용이라 아래 빠른 명령에만 답할 수 있어요. "${QUICK_COMMANDS[0]}"처럼 물어봐 주세요.`,
     ),
   ];
+}
+
+/**
+ * 문서 찾기: 말 속에 문서함 문서 제목이 있으면 진짜 모드와 같은 모양으로
+ * ("**입회원서**를 찾았어요." + 문서 줄 목록). 제목이 없으면 null → 다른 가짜 답으로.
+ */
+function replyDocs(input: string, q: string, snapshot: ClubSnapshot): ChatPart[] | null {
+  const named = snapshot.docs.some((d) => q.includes(d.title.replace(/\s+/g, "")));
+  if (!named) return null;
+  const result = searchDocs(snapshot, input);
+  if (!result.ok) return null;
+  const first = result.docs[0].title;
+  const more = result.docs.length > 1 ? ` 외 ${result.docs.length - 1}개` : "";
+  // 굵게는 제목에만: josa 는 "입회원서를"처럼 붙여서 돌려주므로 조사만 떼어 씀
+  const particle = more ? "를" : josa(first, "을/를").slice(first.length);
+  return [text(`**${first}**${more}${particle} 찾았어요.`), { type: "docs", docs: result.docs }];
 }
 
 /** 단일 제안 모양 카드의 "다른 사람 고르기"를 눌렀을 때의 가짜 답 (지금 가짜 대화는 후보 모양만 씀) */

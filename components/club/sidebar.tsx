@@ -4,8 +4,8 @@ import { Bell, ChevronsUpDown, FolderOpen, House, Search } from "lucide-react";
 import type { ClubSnapshot, Member } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** 오른쪽 패널에 무엇을 보여 줄지 (문서함은 아직 없음) */
-export type ClubView = "home" | "inbox";
+/** 오른쪽 패널에 무엇을 보여 줄지 */
+export type ClubView = "home" | "inbox" | "docs";
 
 interface SidebarProps {
   snapshot: ClubSnapshot;
@@ -58,7 +58,12 @@ export function Sidebar({ snapshot, me, view, onViewChange }: SidebarProps) {
               onClick={() => onViewChange("inbox")}
               count={unread || undefined}
             />
-            <NavItem icon={<FolderOpen className="size-4" aria-hidden />} label="문서함" />
+            <NavItem
+              icon={<FolderOpen className="size-4" aria-hidden />}
+              label="문서함"
+              selected={view === "docs"}
+              onClick={() => onViewChange("docs")}
+            />
           </ul>
         </nav>
 
