@@ -69,6 +69,12 @@
   - 결과 (11/30): `lib/agent/tools/docs.ts` + 채팅 도구 `searchDocs`. 문서함의 제목·설명·분류로 찾고, 링크는 시트 값 그대로(LLM이 지어내지 않음). 못 찾으면 `{ ok: false, reason, suggestions: 문서 제목들 }`. `check:tools` 23개, 진짜 시트 + Gemini로 "입회원서 어딨어?" → 입회원서 링크 / "회비 안내 있어?" → 회비 납부 안내 / "졸업앨범" → 못 찾음 + 목록 확인.
   - S6 참고: part `tool-searchDocs`의 `output`이 `{ ok: true, docs: ClubDoc[] }`이면 링크 카드로 그릴 수 있음. 아리랑 답에도 url이 한 줄로 들어감(화면이 마크다운 링크를 안 그려서 `[제목](url)`은 쓰지 않게 함).
 - [ ] **T6. Vercel 배포 + LLM 예비 전환** (Gemini 503·시간초과 → 한 번 재시도 → `gemini-3.5-flash` → Groq). `LLM_PROVIDER=groq`로 한 번 시연 테스트.
+  - 진행 (11/30) — **예비 전환 코드 완료, 배포는 남음.** `lib/llm.ts`가 모델 여러 개를 하나처럼 묶어 순서대로 시도:
+    `gemini-3.5-flash-lite` → (429·5xx면 한 번 재시도, 첫 응답 10초 넘으면 바로 다음) → `LLM_FALLBACK_MODEL`(설정했을 때만) → Groq `openai/gpt-oss-120b`(키 있으면).
+    - `gemini-3.5-flash`는 무료 등급에서 첫 응답이 64초 걸려(측정) 기본 체인에서 뺐음.
+    - Groq 기본 모델 `llama-3.3-70b-versatile`은 Groq에서 없어짐 → `openai/gpt-oss-120b`(3개 비교 중 도구 호출·한국어·지어내지 않기 가장 정확).
+    - 확인: 없는 모델 → Groq로 넘김 / 느린 모델 → 10초 뒤 Groq / `LLM_PROVIDER=groq`로 찬양 빠짐 후보 카드 정상.
+    - ⚠️ **Groq 무료 등급은 분당 8,000토큰** — 질문 하나에 2,000~3,500토큰이라 Groq만으로는 **1분에 질문 2~3개**가 한계. 생각을 짧게(`reasoningEffort: low`, 숨김) 하고 한도에 걸리면 몇 초 기다렸다 다시 시도하게 했지만, 연달아 물으면 "An error occurred"가 날 수 있음. **Groq은 비상용**으로만 쓰고, 시연은 Gemini 기본 + 질문 사이에 여유.
 
 **시호**
 - [ ] **S4. 교환 요청 화면**: 상대 날짜 고르기 카드, 알림함 수락·거절 버튼(`요청id` 있는 알림).
