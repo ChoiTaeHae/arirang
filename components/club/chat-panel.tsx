@@ -10,10 +10,19 @@ import { RichText } from "./rich-text";
 import { useAgentChat } from "./use-agent-chat";
 import { cn } from "@/lib/utils";
 
-/** 채팅 입력창 위 빠른 명령. 진짜 아리랑에는 동방 도구가 아직 없어서 배치 알림으로 */
-const QUICK_COMMANDS: readonly string[] = USE_MOCK
-  ? MOCK_QUICK_COMMANDS
-  : ["이번 주 담당자 알려줘", "한별빛 12/8 찬양 못 한대", "12/8 배치 알림 보내줘"];
+/**
+ * 채팅 입력창 위 빠른 명령. 진짜 아리랑에는 타임테이블 예약 도구가 아직 없어서 배치 알림으로.
+ * 빠짐 예시는 첫 번째 배치표 시트의 짧은 이름을 넣는다 (시트 이름을 코드에 고정하지 않기).
+ */
+function quickCommands(snapshot: ClubSnapshot): readonly string[] {
+  if (USE_MOCK) return MOCK_QUICK_COMMANDS;
+  const board = snapshot.boards.find((b) => b.sheet.kind === "배치표");
+  return [
+    "이번 주 담당자 알려줘",
+    ...(board ? [`한별빛 12/8 ${board.sheet.category} 못 한대`] : []),
+    "12/8 배치 알림 보내줘",
+  ];
+}
 
 interface ChatPanelProps {
   snapshot: ClubSnapshot;
@@ -77,7 +86,7 @@ export function ChatPanel({ snapshot, actor, onActionApplied }: ChatPanelProps) 
       <div className="shrink-0 px-6 pt-2 pb-5">
         {/* 한 줄 고정, 넘치면 가로 스크롤 (스크롤바 숨김). 패널 끝까지 밀리도록 좌우 여백을 안쪽으로 */}
         <div className="-mx-6 mb-3 flex flex-nowrap gap-2 overflow-x-auto px-6 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {QUICK_COMMANDS.map((command) => (
+          {quickCommands(snapshot).map((command) => (
             <button
               key={command}
               type="button"
