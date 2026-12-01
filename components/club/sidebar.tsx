@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Bell, ChevronsUpDown, FolderOpen, House, Search } from "lucide-react";
-import type { ClubSnapshot, Member } from "@/lib/types";
+import type { Category, ClubSnapshot, Member } from "@/lib/types";
+import { linkedSheetsOf, sheetTone } from "@/lib/linked-sheets";
 import { cn } from "@/lib/utils";
 
 /** 오른쪽 패널에 무엇을 보여 줄지 */
@@ -12,17 +13,21 @@ interface SidebarProps {
   me: Member | undefined;
   view: ClubView;
   onViewChange: (view: ClubView) => void;
+  /** 시트 패널에 열려 있는 시트 (홈 화면일 때만). 사이드바에서 그 줄을 bg-hover 로 */
+  openSheet: Category | null;
+  /** "연결된 시트" 줄을 누르면 그 시트 탭을 연다 (문서함·알림함을 보던 중이어도) */
+  onOpenSheet: (category: Category) => void;
 }
 
 /** DESIGN.md 5장: 동아리 전환 → 검색 → 홈·알림함·문서함 → 연결된 시트 → 내 이름·권한 */
-export function Sidebar({ snapshot, me, view, onViewChange }: SidebarProps) {
+export function Sidebar({ snapshot, me, view, onViewChange, openSheet, onOpenSheet }: SidebarProps) {
   const unread = snapshot.notifications.filter((n) => !n.read && n.to === me?.name).length;
-  const sheets = [...snapshot.boards.map((b) => b.sheet), ...(snapshot.room ? [snapshot.room.sheet] : [])];
+  const sheets = linkedSheetsOf(snapshot);
 
   return (
     <aside className="hidden h-full w-[240px] shrink-0 flex-col border-r border-line bg-sidebar-bg md:flex">
       {/* 위쪽 메뉴만 넘치면 스크롤, 아래 내 이름·권한은 항상 보임 */}
-      <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+      <div className="relative min-h-0 flex-1 overflow-y-auto pb-4">
         <div className="px-3 pt-3">
           <button
             type="button"
@@ -72,14 +77,26 @@ export function Sidebar({ snapshot, me, view, onViewChange }: SidebarProps) {
             연결된 시트
           </h2>
           <ul className="flex flex-col gap-0.5">
-            {sheets.map((sheet) => (
-              <li
-                key={sheet.name}
-                className="flex h-9 items-center rounded-md px-2 text-sm whitespace-nowrap text-ink-secondary"
-              >
-                <span className="truncate">{sheet.name}</span>
-              </li>
-            ))}
+            {sheets.map((sheet) => {
+              const open = sheet.category === openSheet;
+              return (
+                <li key={sheet.category}>
+                  <button
+                    type="button"
+                    aria-current={open ? "true" : undefined}
+                    onClick={() => onOpenSheet(sheet.category)}
+                    className={cn(
+                      "flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm whitespace-nowrap",
+                      open ? "bg-hover font-[650] text-ink" : "text-ink-secondary hover:bg-hover",
+                    )}
+                  >
+                    {/* 시트 순서 색 막대 3px×12px (DESIGN.md 2장). 바탕은 칠하지 않는다 */}
+                    <span aria-hidden className={cn("h-3 w-[3px] shrink-0 rounded-full", sheetTone(snapshot, sheet.category).bar)} />
+                    <span className="truncate">{sheet.name}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </div>
       </div>
@@ -130,13 +147,24 @@ function NavItem({
         onClick={onClick}
         className={cn(
           "flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-sm whitespace-nowrap",
-          selected ? "bg-hover font-[650] text-ink" : "text-ink-secondary hover:bg-hover",
+          // 읽지 않은 알림이 있으면(count) 선택되지 않아도 글자를 진하게
+          selected || count !== undefined ? "font-[650] text-ink" : "text-ink-secondary",
+          selected ? "bg-hover" : "hover:bg-hover",
         )}
       >
         <span className={selected ? "text-ink" : "text-ink-muted"}>{icon}</span>
         <span>{label}</span>
         {count !== undefined && (
-          <span className="ml-auto text-[13px] font-[650] text-ink">{count}</span>
+          <>
+            <span className="sr-only">, 읽지 않은 알림 {count}건</span>
+            {/* 빨간 동그라미 숫자 (DESIGN.md 6장 Sidebar) */}
+            <span
+              aria-hidden
+              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-fg px-1.5 text-[13px] leading-none font-bold text-white"
+            >
+              {count}
+            </span>
+          </>
         )}
       </button>
     </li>

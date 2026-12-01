@@ -1,4 +1,4 @@
-import type { AgentAction, ClubDoc } from "@/lib/types";
+import type { AgentAction, ClubDoc, NewSheet } from "@/lib/types";
 
 /**
  * 채팅 화면이 쓰는 메시지 모양.
@@ -82,4 +82,19 @@ export function findPendingProposal(messages: ChatMessage[], proposalId: string)
     }
   }
   return null;
+}
+
+/** 만든 시트 → 답 아래 문서 줄 (링크 = 새 탭 주소, 가짜 모드는 "" → "아직 링크가 없어요") */
+export function newSheetDocPart(sheet: NewSheet): ChatPart {
+  return {
+    type: "docs",
+    docs: [
+      {
+        title: sheet.sheet.name,
+        url: sheet.url,
+        kind: "시트",
+        description: `${sheet.sheet.kind} · ${sheet.sheet.mode}`,
+      },
+    ],
+  };
 }

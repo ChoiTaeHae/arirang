@@ -7,6 +7,8 @@
  * - 배치표 시트(`배치표` 탭) 자리 칸, 날짜목록 시트(첫 탭) C열, 타임테이블 시트(첫 탭) 요일 칸을 mock 값으로.
  *   값만 RAW 로 쓰고 서식(색·테두리)은 건드리지 않는다. 신청 탭·배치 횟수(수식)는 그대로.
  * - 시스템 시트 `알림함`·`교환요청`은 머리글 아래 줄의 값을 모두 지운다.
+ * - 시트 생성(T7)으로 생긴 것: `새시트파일`의 첫 탭 말고 다른 탭을 모두 지우고,
+ *   `연결된 시트`에서 처음 3줄(찬양·아침묵상·동방) 아래로 추가된 줄을 지운다. 되돌리기는 처음 3줄 시트만.
  * - 칸 위치는 lib/sheets/write.ts 와 같은 규칙으로 찾는다(머리글 / 월·일 / 요일·시각).
  */
 import { execSync } from "node:child_process";
@@ -14,7 +16,7 @@ import type { sheets_v4 } from "googleapis";
 import type { DutyBoard, LinkedSheet, RoomWeek } from "@/lib/types";
 import { mockSnapshot } from "@/lib/mock/snapshot";
 import { getSheetsClient, getSystemSpreadsheetId } from "@/lib/sheets/client";
-import { readLinkedSheets, SYSTEM_TABS } from "@/lib/sheets/read";
+import { readLinkedSheets, readSettings, SYSTEM_TABS } from "@/lib/sheets/read";
 import { cellToTime, columnLetter, isSameDay } from "@/lib/sheets/write";
 
 process.loadEnvFile(".env.local");
@@ -95,10 +97,10 @@ async function planGrid(sheets: sheets_v4.Sheets, linked: LinkedSheet, mock: Dut
   return changes;
 }
 
-/* ---------------------------------------------- 날짜목록형 (첫 탭 C열) */
+/* ---------------------------------------------- 날짜목록형 (`탭` 또는 첫 탭 C열) */
 
 async function planList(sheets: sheets_v4.Sheets, linked: LinkedSheet, mock: DutyBoard): Promise<CellChange[]> {
-  const [tab] = await tabTitles(sheets, linked.sheetId);
+  const tab = linked.tab ?? (await tabTitles(sheets, linked.sheetId))[0];
   const rows = await readRows(sheets, linked.sheetId, `${a1Tab(tab)}!A1:Z300`);
   // 줄마다 월·일 (write.ts locateList 와 같은 규칙: A열 "N월"을 따라가고 B열 "8 화")
   const rowOf = new Map<string, number>();
@@ -127,7 +129,7 @@ async function planList(sheets: sheets_v4.Sheets, linked: LinkedSheet, mock: Dut
 /* ---------------------------------------------- 타임테이블형 (첫 탭) */
 
 async function planRoom(sheets: sheets_v4.Sheets, linked: LinkedSheet, mock: RoomWeek): Promise<CellChange[]> {
-  const [tab] = await tabTitles(sheets, linked.sheetId);
+  const tab = linked.tab ?? (await tabTitles(sheets, linked.sheetId))[0];
   const rows = await readRows(sheets, linked.sheetId, `${a1Tab(tab)}!A1:H40`);
   const dayRow = rows.findIndex((r) => r.some((v) => text(v) === "월") && r.some((v) => text(v) === "금"));
   if (dayRow < 0) throw new Error(`${linked.name}: 요일 머리글을 찾지 못했어요.`);
@@ -162,13 +164,56 @@ async function planClear(sheets: sheets_v4.Sheets, systemId: string, tab: string
   return { tab, rows: rows.filter((r) => r.some((v) => text(v) !== null)).length };
 }
 
+/* ---------------------------------------------- 시트 생성으로 생긴 것 지우기 */
+
+/** 처음부터 연결된 시트 줄 수 (찬양·아침묵상·동방) — 그 아래 줄은 시트 생성으로 추가된 것 */
+const BASE_LINKED_ROWS = 3;
+
+interface SheetCleanup {
+  /** 새시트파일에서 지울 탭 (첫 탭 제외) */
+  tabs: { fileId: string; gid: number; title: string }[];
+  /** 연결된 시트에서 지울 줄 (1부터, 머리글 = 1) */
+  linkedRows: { gid: number; from: number; to: number; names: string[] } | null;
+}
+
+async function planCleanup(
+  sheets: sheets_v4.Sheets,
+  systemId: string,
+  newSheetFileId: string | undefined,
+): Promise<SheetCleanup> {
+  const tabs: SheetCleanup["tabs"] = [];
+  if (newSheetFileId) {
+    const { data } = await sheets.spreadsheets.get({ spreadsheetId: newSheetFileId, fields: "sheets.properties" });
+    for (const s of (data.sheets ?? []).slice(1)) {
+      tabs.push({ fileId: newSheetFileId, gid: s.properties?.sheetId ?? -1, title: s.properties?.title ?? "" });
+    }
+  }
+
+  const rows = await readRows(sheets, systemId, `${a1Tab(SYSTEM_TABS.linkedSheets)}!A1:Z`);
+  let last = rows.length; // 값이 있는 마지막 줄 (1부터)
+  while (last > 0 && !rows[last - 1]?.some((v) => text(v) !== null)) last--;
+  const from = BASE_LINKED_ROWS + 2; // 머리글 1줄 + 처음 3줄 다음
+  let linkedRows: SheetCleanup["linkedRows"] = null;
+  if (last >= from) {
+    const { data } = await sheets.spreadsheets.get({ spreadsheetId: systemId, fields: "sheets.properties" });
+    const gid = data.sheets?.find((s) => s.properties?.title === SYSTEM_TABS.linkedSheets)?.properties?.sheetId;
+    if (gid === undefined || gid === null) throw new Error(`${SYSTEM_TABS.linkedSheets} 탭을 찾지 못했어요.`);
+    const names = rows.slice(from - 1, last).map((r) => text(r[0]) ?? "(이름 없음)");
+    linkedRows = { gid, from, to: last, names };
+  }
+  return { tabs, linkedRows };
+}
+
 /* ------------------------------------------------------------ 실행 */
 
 async function main() {
   const yes = process.argv.includes("--yes");
   const sheets = getSheetsClient();
   const systemId = getSystemSpreadsheetId();
-  const linked = await readLinkedSheets();
+  const settings = await readSettings();
+  const cleanup = await planCleanup(sheets, systemId, settings.newSheetFileId);
+  // 되돌리기는 처음 3줄 시트만 (시트 생성으로 추가된 줄은 아래에서 지움)
+  const linked = (await readLinkedSheets()).slice(0, BASE_LINKED_ROWS);
 
   const changes: CellChange[] = [];
   const mockBoards = [...mockSnapshot.boards];
@@ -201,8 +246,19 @@ async function main() {
     for (const c of list) console.log(`    ${c.range}  '${c.current ?? "빈칸"}' → '${c.target ?? "빈칸"}'`);
   }
   for (const c of clears) console.log(`- 시스템 시트 ${c.tab}: 지울 줄 ${c.rows}개`);
-  const total = changes.length + clears.reduce((n, c) => n + c.rows, 0);
-  console.log(`\n합계: 칸 ${changes.length}개 + 줄 ${total - changes.length}개`);
+  console.log(
+    `- 새시트파일: 지울 탭 ${cleanup.tabs.length}개${cleanup.tabs.length ? ` (${cleanup.tabs.map((t) => t.title).join(", ")})` : ""}`,
+  );
+  const extra = cleanup.linkedRows;
+  console.log(
+    `- 시스템 시트 ${SYSTEM_TABS.linkedSheets}: 지울 줄 ${extra ? extra.to - extra.from + 1 : 0}개${extra ? ` (${extra.names.join(", ")})` : ""}`,
+  );
+  const total =
+    changes.length +
+    clears.reduce((n, c) => n + c.rows, 0) +
+    cleanup.tabs.length +
+    (extra ? extra.to - extra.from + 1 : 0);
+  console.log(`\n합계: 칸 ${changes.length}개 + 줄·탭 ${total - changes.length}개`);
 
   if (!yes) {
     console.log("\n쓰지 않았어요. 실제로 되돌리려면: npm run reset-demo -- --yes");
@@ -210,6 +266,23 @@ async function main() {
   }
 
   // --- 쓰기 ---
+  // 시트 생성으로 생긴 것 먼저: 연결된 시트 줄 → 새시트파일 탭 (줄이 남은 채 탭만 없으면 화면 읽기가 실패하므로)
+  if (extra) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: systemId,
+      requestBody: {
+        requests: [
+          { deleteDimension: { range: { sheetId: extra.gid, dimension: "ROWS", startIndex: extra.from - 1, endIndex: extra.to } } },
+        ],
+      },
+    });
+  }
+  if (cleanup.tabs.length) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: cleanup.tabs[0].fileId,
+      requestBody: { requests: cleanup.tabs.map((t) => ({ deleteSheet: { sheetId: t.gid } })) },
+    });
+  }
   const byFile = new Map<string, CellChange[]>();
   for (const c of changes) byFile.set(c.spreadsheetId, [...(byFile.get(c.spreadsheetId) ?? []), c]);
   for (const [spreadsheetId, list] of byFile) {

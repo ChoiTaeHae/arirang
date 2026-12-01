@@ -3,9 +3,9 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeftRight, ArrowRight, ChevronDown } from "lucide-react";
 import type { ActionProposal, ProposalCandidate, ProposalState } from "@/lib/chat";
-import type { ChangedCell, SwapRequest } from "@/lib/types";
+import type { ChangedCell, NewSheet, SwapRequest } from "@/lib/types";
 import { josa } from "@/lib/agent/tools/korean";
-import { formatShortDate } from "@/lib/date";
+import { formatShortDate, mondayOf } from "@/lib/date";
 import { cn } from "@/lib/utils";
 import { runButtonClass, TEXT_BUTTON } from "./action-buttons";
 import { NameChip } from "./name-chip";
@@ -53,10 +53,12 @@ export function AgentActionCard({
   const picking = candidates !== undefined;
   // 교환 요청 (날짜목록, tasks.md 3.5): changedCells = 상대가 수락하면 바뀔 두 칸 미리보기
   const swap = !picking && action.type === "swap";
+  // 시트 생성 (날짜목록형, tasks.md 3.6): action.newSheet = 만들 시트 미리보기
+  const create = !picking && action.type === "createSheet" ? (action.newSheet ?? null) : null;
   // 칸은 안 바꾸고 알림만 보내는 카드 (배치 알림·신청 받기)
-  const noticeOnly = !picking && !swap && action.changedCells.length === 0;
+  const noticeOnly = !picking && !swap && !create && action.changedCells.length === 0;
   // 취소 버튼을 쓰는 모양 (단일 제안 모양만 "다른 사람 고르기")
-  const cancellable = picking || noticeOnly || swap;
+  const cancellable = picking || noticeOnly || swap || create !== null;
   const active = state === "pending" || state === "applying";
   const locked = disabled || state !== "pending";
   const canConfirm = !locked && (!picking || choice !== null);
@@ -118,6 +120,8 @@ export function AgentActionCard({
           </>
         ) : swap ? (
           <SwapChips cells={action.changedCells} />
+        ) : create ? (
+          <SheetPreview sheet={create} />
         ) : (
           <ul className="mt-4 space-y-2">
             {action.changedCells.map((cell, i) => (
@@ -164,7 +168,9 @@ export function AgentActionCard({
                   ? "처리 중…"
                   : swap
                     ? "교환 요청 보내기"
-                    : noticeOnly
+                    : create
+                      ? "시트 만들기"
+                      : noticeOnly
                       ? "알림 보내기"
                       : "변경하고 알림 보내기"}
               </button>
@@ -174,14 +180,18 @@ export function AgentActionCard({
               {state === "applied"
                 ? swap
                   ? swapProgressText(action.changedCells, swapRequest)
-                  : noticeOnly
+                  : create
+                    ? "시트를 만들었어요."
+                    : noticeOnly
                     ? "알림을 보냈어요."
                     : "시트에 반영했어요."
                 : state === "failed"
                   ? "실행하지 못했어요."
                   : swap
                     ? "요청하지 않기로 했어요."
-                    : cancellable
+                    : create
+                      ? "만들지 않기로 했어요."
+                      : cancellable
                       ? "바꾸지 않기로 했어요."
                       : "다른 사람을 고르기로 했어요."}
             </p>
@@ -215,6 +225,38 @@ function SwapChips({ cells }: { cells: ChangedCell[] }) {
         <ArrowLeftRight className="size-4 text-ink-muted" />
         {side(theirs.before, theirs.date)}
       </span>
+    </div>
+  );
+}
+
+/**
+ * 시트 생성 미리보기: 첫 두 주(월요일 시작)를 DateList 줄 모양("12/8 (화)" | 이름)으로, 나머지는 "+ N일 더".
+ * 카드 안이라 주마다 카드를 만들지 않고 가로선으로만 나눈다.
+ */
+function SheetPreview({ sheet }: { sheet: NewSheet }) {
+  const weeks: string[] = [];
+  const shown = sheet.items.filter((item) => {
+    const monday = mondayOf(item.date);
+    if (!weeks.includes(monday)) weeks.push(monday);
+    return weeks.indexOf(monday) < 2;
+  });
+  const rest = sheet.items.length - shown.length;
+  return (
+    <div className="mt-4">
+      <ul aria-label={`${sheet.sheet.name} 미리보기`} className="divide-y divide-line border-y border-line">
+        {shown.map((item) => (
+          <li
+            key={item.date}
+            className="grid grid-cols-[112px_minmax(0,1fr)] text-[15px] leading-[23px] text-ink"
+          >
+            <span className="px-3 py-2 text-sm leading-[23px] whitespace-nowrap text-ink-secondary">
+              {formatShortDate(item.date)}
+            </span>
+            <span className="overflow-hidden px-3 py-2 font-[650] whitespace-nowrap">{item.name}</span>
+          </li>
+        ))}
+      </ul>
+      {rest > 0 && <p className="mt-2 px-3 text-sm leading-5 text-ink-muted">+ {rest}일 더</p>}
     </div>
   );
 }

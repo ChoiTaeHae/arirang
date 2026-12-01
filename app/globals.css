@@ -39,6 +39,8 @@
   --color-cat-3: var(--cat-3-fg);
   --color-notice: var(--notice-fg);
   --color-danger: var(--danger-fg);
+  /* 같은 값을 bg-danger-fg(알림함 숫자 동그라미)·text-danger-fg(동기화 끊김)로도 쓴다 */
+  --color-danger-fg: var(--danger-fg);
   --color-danger-bg: var(--danger-bg);
   --shadow-card: var(--shadow-card);
   --shadow-press: var(--shadow-press);

@@ -23,6 +23,10 @@ const IGNORE: { reason: string; match: (d: Diff) => boolean }[] = [
     match: (d) => /\.sheet\.sheetId$/.test(d.path) && d.mock === "",
   },
   {
+    reason: "설정 새시트파일 — mock은 일부러 비움",
+    match: (d) => d.path === "snapshot.settings.newSheetFileId" && d.mock === "",
+  },
+  {
     reason: "문서함 시트 링크 — mock은 일부러 비움",
     match: (d) => /^snapshot\.docs\[\d+\]\.url$/.test(d.path) && d.mock === "",
   },

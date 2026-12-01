@@ -38,7 +38,7 @@ const members: Member[] = [
   { id: "m16", name: "황보람", permission: "부원", position: null },
 ];
 
-// 시트ID는 seed 에서 비어 있음 (구글 드라이브에 올린 뒤 채움)
+// 시트ID는 seed 에서 비어 있음 (구글 드라이브에 올린 뒤 채움). `탭` 열은 비어 있음 = 첫 탭 (tab 없음)
 const praiseSheet: LinkedSheet = {
   name: "찬양팀 섬김",
   kind: "배치표",
@@ -216,6 +216,8 @@ export const mockSnapshot: ClubSnapshot = {
     clubName: "빛소리",
     currentWeek: "12월 2주차",
     demoDate: "2026-12-08",
+    // 설정 `새시트파일` — 시트 ID 처럼 mock 은 일부러 비움 (가짜 모드 시트 생성은 sessionStorage, lib/mock/sheets.ts)
+    newSheetFileId: "",
   },
   members,
   boards: [praiseBoard, morningBoard],

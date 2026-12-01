@@ -89,7 +89,7 @@ function shouldFallBack(error: unknown): boolean {
 function retryAfterMs(error: unknown, maxMs = 9_000): number | null {
   const e = error as { statusCode?: number; message?: string };
   if (e?.statusCode !== 429) return null;
-  const m = e.message?.match(/try again in ([d.]+)s/i);
+  const m = e.message?.match(/try again in ([\d.]+)s/i);
   if (!m) return null;
   const ms = Math.ceil(Number(m[1]) * 1000) + 300;
   return ms <= maxMs ? ms : null;

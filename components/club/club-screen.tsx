@@ -15,6 +15,7 @@ import { TopBar } from "./top-bar";
 import { ChatPanel } from "./chat-panel";
 import { resolveTab, SheetPanel, type CellHighlight } from "./sheet-panel";
 import { useClubSnapshot } from "./use-club-snapshot";
+import { cn } from "@/lib/utils";
 
 /** 이전 이름 취소선 0.4초 + 바뀌는 움직임 0.35초 (globals.css animate-cell-*) */
 const SWAP_MS = 750;
@@ -34,6 +35,13 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
   useEffect(() => {
     if (sessionReady && !session) router.replace("/");
   }, [sessionReady, session, router]);
+
+  // 브라우저 탭 제목 "아리랑 · {동아리 이름}" — 기본은 page.tsx generateMetadata. 시트에서 동아리 이름이 바뀌면 따라가게
+  // (되돌리는 정리 함수는 두지 않음: 정리 때 "아리랑"으로 바꾸면 메인에서도 제목이 "아리랑"으로 돌아간 적이 있음)
+  const clubName = fetched?.settings.clubName;
+  useEffect(() => {
+    if (clubName) document.title = `아리랑 · ${clubName}`;
+  }, [clubName]);
 
   // 실행한 변경을 polling 결과 위에 겹쳐 보여 준다.
   // - 가짜 데이터: 시트가 실제로 안 바뀌므로 계속 겹침
@@ -88,12 +96,19 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
       setAppliedActions((prev) => [...prev, stamped]);
       if (swap) setSwapOverrides((prev) => [...prev.filter((o) => o.id !== swap.id), swap]);
       // 5초 polling 을 기다리지 않고 바로 다시 읽기. 새 값이 오면 겹친 것은 걷어 냄
-      // (가짜 데이터는 시트가 안 바뀌므로 배치 변경은 계속 겹침. 교환 요청 결과는 lib/mock/swaps.ts 에 남아 있어 다시 읽으면 나옴)
-      if (!USE_MOCK || swap) {
+      // (가짜 데이터는 시트가 안 바뀌므로 배치 변경은 계속 겹침. 교환 요청 결과·만든 시트는 lib/mock/swaps.ts·sheets.ts 에 남아 있어 다시 읽으면 나옴)
+      if (!USE_MOCK || swap || action.newSheet) {
         void refresh().finally(() => {
+          // 시트 생성: 새 탭이 들어온 스냅샷을 받은 뒤 그 탭으로 (먼저 바꾸면 없는 탭이라 첫 탭이 잠깐 보임)
+          if (action.newSheet) setPickedTab(action.newSheet.sheet.category);
           if (!USE_MOCK) setAppliedActions((prev) => prev.filter((a) => a !== stamped));
           if (swap) setSwapOverrides((prev) => prev.filter((o) => o !== swap));
         });
+      }
+      if (action.newSheet) {
+        setView("home");
+        setFreshIds(new Set());
+        return;
       }
       const cells = action.changedCells;
       if (cells.length === 0) return;
@@ -121,15 +136,34 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
     [clearHighlightTimers, refresh],
   );
 
-  if (!snapshot || !session) {
+  if (sessionReady && !session) {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
-        <p className={error ? "text-[15px] text-danger" : "text-[15px] text-ink-secondary"}>
-          {error ??
-            (session || !sessionReady
-              ? "시트를 불러오는 중이에요."
-              : "계정 선택 화면으로 이동하고 있어요.")}
-        </p>
+        <p className="text-[15px] text-ink-secondary">계정 선택 화면으로 이동하고 있어요.</p>
+      </div>
+    );
+  }
+
+  // 처음 불러오는 동안: 화면 틀은 그대로 두고 시트 패널 자리에 "시트를 불러오는 중" (첫 읽기가 실패하면 사유)
+  if (!snapshot || !session) {
+    return (
+      <div className="relative flex h-dvh min-h-0 overflow-hidden">
+        <aside aria-hidden className="hidden h-full w-[240px] shrink-0 border-r border-line bg-sidebar-bg md:block" />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header className="h-14 shrink-0 border-b border-line" />
+          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+            <div className="h-[50dvh] shrink-0 border-b border-line lg:h-auto lg:w-[440px] lg:border-r lg:border-b-0" />
+            <p
+              role="status"
+              className={cn(
+                "px-8 py-6 text-[15px] leading-[23px]",
+                error ? "text-danger-fg" : "text-ink-muted",
+              )}
+            >
+              {error ?? "시트를 불러오는 중"}
+            </p>
+          </div>
+        </div>
       </div>
     );
   }
@@ -169,12 +203,27 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
     }
     setView(next);
   }
+  /** 사이드바 "연결된 시트" 줄: 문서함·알림함을 보던 중이어도 그 시트 탭으로 */
+  function openSheet(category: Category) {
+    changeView("home");
+    setPickedTab(category);
+  }
   const activeTab = resolveTab(snapshot, pickedTab);
   const activeSheet = activeTab === null ? undefined : sheetOf(snapshot, activeTab);
 
+  // 화면 틀 = 브라우저 높이(h-dvh) 고정, 브라우저 자체 스크롤 없음. 스크롤은 채팅 목록·시트 패널·사이드바 안에서만.
+  // relative: sr-only(position:absolute) 글자들이 페이지 기준으로 잡혀 문서 높이를 늘리지 않게 (12/1 화면이 올라가던 원인)
+  // 세로로 나뉜 flex 자식은 min-h-0, 가로로 나뉜 자식은 min-w-0 → 내용이 길어도 틀을 밀어내지 않고 각자 스크롤
   return (
-    <div className="flex h-dvh overflow-hidden">
-      <Sidebar snapshot={snapshot} me={me} view={view} onViewChange={changeView} />
+    <div className="relative flex h-dvh min-h-0 overflow-hidden">
+      <Sidebar
+        snapshot={snapshot}
+        me={me}
+        view={view}
+        onViewChange={changeView}
+        openSheet={view === "home" ? activeTab : null}
+        onOpenSheet={openSheet}
+      />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <TopBar
@@ -182,19 +231,14 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
           fetchedAt={snapshot.fetchedAt}
           sheetId={activeSheet?.sheetId || null}
           showSheetLink={view === "home"}
+          syncError={error}
         />
 
-        {error && (
-          <p role="status" className="bg-danger-bg px-8 py-2 text-[13px] leading-[18px] text-danger">
-            최신 내용을 불러오지 못했어요. 마지막으로 받은 내용을 보여 드려요. ({error})
-          </p>
-        )}
-
         {/* 화면 전체는 고정, 스크롤은 채팅 메시지 목록과 시트 패널 내용(tabpanel)에서만 */}
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
           <section
             aria-label="아리랑 채팅"
-            className="flex h-[50dvh] min-h-0 shrink-0 flex-col border-b border-line lg:h-auto lg:w-[440px] lg:border-r lg:border-b-0"
+            className="flex h-[50dvh] min-h-0 min-w-0 shrink-0 flex-col border-b border-line lg:h-auto lg:w-[440px] lg:border-r lg:border-b-0"
           >
             {/* 계정마다 새로 그려서 그 계정 대화만 보이게 (대화는 계정별 sessionStorage, chat-storage.ts) */}
             <ChatPanel
@@ -202,6 +246,7 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
               snapshot={snapshot}
               actor={session}
               onActionApplied={handleActionApplied}
+              onOpenInbox={() => changeView("inbox")}
             />
           </section>
 

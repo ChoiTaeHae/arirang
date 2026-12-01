@@ -14,9 +14,11 @@ import {
   mockChooseAnother,
   mockReply,
   mockResolveChoice,
+  mockSheetCreatedReply,
   mockSwapRequestedReply,
 } from "@/lib/mock/chat";
 import { mockCreateSwap } from "@/lib/mock/swaps";
+import { inputFromPreview, mockCreateSheet } from "@/lib/mock/sheets";
 import type { AgentChat, UseAgentChatOptions } from "./use-agent-chat";
 import { chatStorageKey, loadChat, useSaveChat } from "./chat-storage";
 
@@ -140,6 +142,20 @@ export function useMockAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
           setProposalState(proposalId, "applied", request.id);
           onAppliedRef.current?.(action);
           return mockSwapRequestedReply(request);
+        }, APPLY_DELAY_MS);
+        return;
+      }
+
+      // 시트 생성: 지금 스냅샷으로 다시 검사 → sessionStorage 에 새 시트 (= /api/chat/confirm → 새 탭 + 연결된 시트 한 줄)
+      if (proposal.action.type === "createSheet") {
+        const preview = proposal.action.newSheet;
+        if (!preview) return;
+        setProposalState(proposalId, "applying");
+        reply(() => {
+          const action = mockCreateSheet(snapshotRef.current, actorRef.current, inputFromPreview(preview));
+          setProposalState(proposalId, action.ok ? "applied" : "failed");
+          if (action.ok) onAppliedRef.current?.(action);
+          return mockSheetCreatedReply(action);
         }, APPLY_DELAY_MS);
         return;
       }

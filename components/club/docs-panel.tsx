@@ -12,7 +12,7 @@ export function DocsPanel({ docs }: { docs: ClubDoc[] }) {
   })).filter((g) => g.items.length > 0);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
+    <div className="relative min-h-0 flex-1 overflow-y-auto px-8 py-6">
       <h2 className="text-[17px] leading-6 font-bold text-ink">문서함</h2>
 
       {groups.length === 0 ? (

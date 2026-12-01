@@ -11,6 +11,7 @@ import {
   CellText,
   type DutyTableCellChange,
 } from "./duty-table";
+import { scrollWithinPanel } from "./scroll-panel";
 
 /**
  * DateList — 날짜목록형 시트(아침묵상)를 세로 목록으로. DESIGN.md 6장 「DateList」 기준.
@@ -53,11 +54,8 @@ export function DateList({
   useEffect(() => {
     const el = currentRef.current;
     if (highlightingRef.current || !el) return;
-    // scrollIntoView 는 바깥 페이지까지 움직이므로, 가장 가까운 스크롤 영역(시트 패널)만 옮긴다
-    const scroller = scrollParent(el);
-    if (!scroller) return;
-    const offset = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    scroller.scrollTop += offset - SCROLL_MARGIN;
+    // scrollIntoView 는 바깥 화면까지 밀어 올리므로 시트 패널 스크롤 상자만 옮긴다
+    scrollWithinPanel(el, { block: "start", margin: SCROLL_MARGIN });
   }, []);
 
   return (
@@ -129,12 +127,4 @@ function groupByWeek(items: DateListItem[]) {
     map.set(monday, list);
   }
   return [...map.entries()].map(([monday, list]) => ({ monday, items: list }));
-}
-
-function scrollParent(el: HTMLElement): HTMLElement | null {
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    const { overflowY } = getComputedStyle(p);
-    if ((overflowY === "auto" || overflowY === "scroll") && p.scrollHeight > p.clientHeight) return p;
-  }
-  return null;
 }

@@ -24,6 +24,18 @@ import { checkSwap, createSwapRequest, expiredRequests, planSwapAccept, rejectNo
 import { proposeSwap, resolveProposal } from "@/lib/agent/proposals";
 import { searchDocs } from "@/lib/agent/tools/docs";
 import { appendNotifications, isSameDay, writeDutyCell } from "@/lib/sheets/write";
+import {
+  dateListValues,
+  describePeriod,
+  describeWeekdays,
+  planCreateSheet,
+  sheetDates,
+  weekStartRows,
+  type CreateSheetInput,
+} from "@/lib/agent/tools/create-sheet";
+import { proposeCreateSheet } from "@/lib/agent/proposals";
+import { createDateListSheet } from "@/lib/sheets/create";
+import { parseDateList } from "@/lib/sheets/read";
 
 const snap = structuredClone(mockSnapshot);
 const praise = snap.boards[0].sheet.category; // 첫 번째 배치표 (가짜 데이터: 찬양)
@@ -326,6 +338,154 @@ async function main() {
     const none = searchDocs(snap, "졸업앨범");
     assert.equal(none.ok, false);
     if (!none.ok) assert.equal(none.suggestions.length, snap.docs.length);
+  });
+
+  // ---------------- T7 시트 생성 (날짜목록형)
+  const cleanIn: CreateSheetInput = {
+    name: "청소 당번표",
+    category: "청소",
+    startDate: "2026-12-01",
+    endDate: "2026-12-31",
+    weekdays: ["월", "화", "수", "목"],
+  };
+
+  await check("시트 생성 날짜: 12월 월~목 = 19일 (12/1 화 ~ 12/31 목), 요약 '12월 월~목'", () => {
+    const dates = sheetDates(cleanIn.startDate, cleanIn.endDate, ["월", "화", "수", "목"])!;
+    assert.equal(dates.length, 19);
+    assert.equal(dates[0], "2026-12-01");
+    assert.equal(dates.at(-1), "2026-12-31");
+    assert.ok(!dates.includes("2026-12-04")); // 금 없음
+    assert.ok(dates.includes("2026-12-07")); // 월 있음
+    assert.equal(describePeriod("2026-12-01", "2026-12-31"), "12월");
+    assert.equal(describePeriod("2026-12-03", "2026-12-20"), "12/3~12/20");
+    assert.equal(describeWeekdays(["월", "화", "수", "목"]), "월~목");
+    assert.equal(describeWeekdays(["월", "수", "금"]), "월·수·금");
+  });
+
+  await check("시트 생성 돌림 배치: 전체 = 부원 탭 순서, 이름 목록 = 말한 순서 (조사·일부 이름도 찾음)", () => {
+    const all = planCreateSheet(snap, leader, cleanIn);
+    assert.ok(all.ok);
+    if (!all.ok) return;
+    const names = snap.members.map((m) => m.name);
+    assert.deepEqual(all.newSheet.items.slice(0, 3).map((i) => i.name), names.slice(0, 3));
+    assert.equal(all.newSheet.items[16].name, names[0]); // 16명 다음은 다시 처음
+    assert.deepEqual(
+      { kind: all.newSheet.sheet.kind, mode: all.newSheet.sheet.mode, tab: all.newSheet.sheet.tab },
+      { kind: "날짜목록", mode: "당사자 교환", tab: "청소 당번표" },
+    );
+    const some = planCreateSheet(snap, leader, { ...cleanIn, members: ["오은솔", "장하늘", "별빛이"] });
+    assert.ok(some.ok);
+    if (some.ok) {
+      assert.deepEqual(some.newSheet.items.slice(0, 4).map((i) => i.name), ["오은솔", "장하늘", "한별빛", "오은솔"]);
+    }
+  });
+
+  await check("시트 생성 거절: 부원 / 이름·짧은 이름 중복 / 0일 / 62일 초과 / 없는 부원 / 다른 해", () => {
+    const reason = (actor: DemoSession, patch: Partial<CreateSheetInput>) => {
+      const r = planCreateSheet(snap, actor, { ...cleanIn, ...patch });
+      assert.equal(r.ok, false, JSON.stringify(patch));
+      return r.ok ? "" : r.reason;
+    };
+    assert.match(reason(member, {}), /대표나 임원/);
+    assert.match(reason(leader, { name: snap.boards[1].sheet.name }), /이미 연결/);
+    assert.match(reason(leader, { category: praise }), /이미 다른 시트/);
+    assert.match(reason(leader, { startDate: "2026-12-05", endDate: "2026-12-06" }), /날짜가 없어요/);
+    assert.match(
+      reason(leader, { startDate: "2026-01-01", endDate: "2026-12-31", weekdays: ["월", "화", "수", "목", "금"] }),
+      /62일까지/,
+    );
+    assert.match(reason(leader, { members: ["오은솔", "홍길동"] }), /홍길동/);
+    assert.match(reason(leader, { startDate: "2027-01-04", endDate: "2027-01-29" }), /2026년/);
+  });
+
+  await check("시트 생성 값: A 그 달 첫 줄 'N월 이름' · B '1 화' · C 이름, 주마다 테두리 줄 → 읽기와 같은 날짜", () => {
+    const plan = planCreateSheet(snap, leader, { ...cleanIn, startDate: "2026-11-30", endDate: "2026-12-10" });
+    assert.ok(plan.ok);
+    if (!plan.ok) return;
+    const values = dateListValues(plan.newSheet);
+    assert.deepEqual(values[0], ["11월 청소 당번표", "30 월", "김가람"]);
+    assert.deepEqual(values[1], ["12월 청소 당번표", "1 화", "이나래"]);
+    assert.equal(values[2][0], "");
+    assert.deepEqual(weekStartRows(plan.newSheet.items), [4]); // 12/7(월)부터 새 주
+    const read = parseDateList(plan.newSheet.sheet, values, 2026);
+    assert.deepEqual(read.dates, plan.newSheet.items.map((i) => i.date));
+    assert.deepEqual(read.slots[0].assignees, plan.newSheet.items.map((i) => i.name));
+  });
+
+  await check("시트 생성 카드 → 확인: 요약·질문·미리보기, 그 사이 같은 이름이 연결되면 거절", () => {
+    const p = proposeCreateSheet(snap, leader, cleanIn);
+    if ("ok" in p) throw new Error(p.reason);
+    assert.equal(p.overview, "**12월 월~목 19일**, 하루 한 명씩 돌아가며 배치해요");
+    assert.equal(p.question, "청소 당번표 시트를 만들까요?");
+    assert.equal(p.context, "종류: 날짜목록 · 바꾸는 방식: 당사자 교환");
+    assert.equal(p.action.type, "createSheet");
+    assert.equal(p.action.newSheet?.items.length, 19);
+    const r = resolveProposal(snap, leader, { proposalId: p.id });
+    assert.ok(!("error" in r) && r.action.ok && r.newSheet?.items.length === 19);
+    const later = structuredClone(snap);
+    later.boards.push({ ...later.boards[1], sheet: { ...later.boards[1].sheet, name: "청소 당번표", category: "청소2" } });
+    const again = resolveProposal(later, leader, { proposalId: p.id });
+    assert.ok(!("error" in again) && !again.action.ok);
+  });
+
+  await check("createDateListSheet: 탭 추가 → 값 → 서식 → 연결된 시트 한 줄 / 실패하면 탭 지움", async () => {
+    const plan = planCreateSheet(snap, leader, cleanIn);
+    assert.ok(plan.ok);
+    if (!plan.ok) return;
+    const calls: string[] = [];
+    let appended: unknown[] = [];
+    const fakeCreate = (failAppend: boolean) =>
+      ({
+        spreadsheets: {
+          get: async () => ({ data: { sheets: [{ properties: { title: "시트1" } }] } }),
+          batchUpdate: async (req: { requestBody: { requests: Record<string, unknown>[] } }) => {
+            const kind = Object.keys(req.requestBody.requests[0])[0];
+            calls.push(kind);
+            return { data: kind === "addSheet" ? { replies: [{ addSheet: { properties: { sheetId: 77 } } }] } : {} };
+          },
+          values: {
+            update: async (req: { range: string }) => {
+              calls.push(`update ${req.range}`);
+              return { data: {} };
+            },
+            get: async () => ({ data: { values: [["이름", "종류", "변경 방식", "시트ID", "관련", "탭", "안내"]] } }),
+            append: async (req: { requestBody: { values: unknown[][] } }) => {
+              if (failAppend) throw new Error("append 실패");
+              appended = req.requestBody.values[0];
+              calls.push("append");
+              return { data: {} };
+            },
+          },
+        },
+      }) as unknown as sheets_v4.Sheets;
+
+    const ok = await createDateListSheet(fakeCreate(false), {
+      fileId: "FILE",
+      systemSpreadsheetId: "system",
+      newSheet: plan.newSheet,
+    });
+    assert.ok(ok.ok);
+    if (ok.ok) assert.equal(ok.url, "https://docs.google.com/spreadsheets/d/FILE/edit#gid=77");
+    assert.deepEqual(calls, ["addSheet", "update '청소 당번표'!A1:C19", "updateDimensionProperties", "append"]);
+    assert.deepEqual(appended, ["청소 당번표", "날짜목록", "당사자 교환", "", "청소", "청소 당번표", ""]);
+
+    calls.length = 0;
+    const failed = await createDateListSheet(fakeCreate(true), {
+      fileId: "FILE",
+      systemSpreadsheetId: "system",
+      newSheet: plan.newSheet,
+    });
+    assert.equal(failed.ok, false);
+    assert.equal(calls.at(-1), "deleteSheet");
+  });
+
+  await check("writeDutyCell: 연결된 시트 `탭`이 있으면 그 탭 (첫 탭이 아니어도)", async () => {
+    const w = { date: "2026-12-10", role: "담당", seq: null, before: "강바다", after: "권한결" };
+    const r = await writeDutyCell(fake(listRows, ["시트1", "청소 당번표"]), "x", w, "청소 당번표");
+    assert.ok(r.ok, r.reason);
+    assert.deepEqual(r.ranges, ["'청소 당번표'!C5"]);
+    const missing = await writeDutyCell(fake(listRows, ["시트1"]), "x", w, "청소 당번표");
+    assert.equal(missing.ok, false);
   });
 
   console.log(`\n${passed}개 통과`);

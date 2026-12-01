@@ -8,7 +8,7 @@
 
 1. **장식이 아니라 정보로 보여준다.** 숫자 카드, 아이콘 타일, 색 블록 대신 실제 일정과 이름을 보여준다. 시트에 없는 것(사진, 의미 없는 색)은 만들지 않는다.
 2. **흰 바탕, 짧은 그림자, 작은 모서리.** 카드 = `bg-canvas shadow-card rounded-lg`(10px). 미색 바탕·큰 모서리·넓은 그림자 금지.
-3. **색 하나에 뜻 하나.** 비취 = 에이전트 실행과 새로 들어오는 사람. `jade-50` = 방금 바뀐 칸. 카테고리 4색 = 글자에만.
+3. **색 하나에 뜻 하나.** 비취 = 아리랑에게 맡기거나 아리랑이 실행하는 버튼, 새로 들어오는 사람. `jade-50` = 방금 바뀐 칸. 시트 색(cat-1~3) = 글자·선택 탭 밑줄·사이드바 막대에만. 빨강 = 오류·읽지 않은 알림 숫자.
 4. **강조는 색보다 굵기.** 내 차례, 오늘, 이번 주는 `text-ink` + 굵기(650~700)로.
 5. **에이전트는 말로 설명하고, 사람이 확정한다.** 한 일은 한 줄 요약(과정은 펼쳐야 보임), 바뀌는 사람은 이름 칩 전 → 후, 확정은 사람이 누른다.
 
@@ -22,12 +22,13 @@
 | hover, 선택된 사이드바 항목 | `bg-hover` | #ececee | 선택 항목 글자는 `text-ink font-[650]` |
 | 선 | `border-line` / `border-line-strong` | #e6e6e9 / #d4d4d8 | 입력창·칩 외곽은 strong |
 | 글자 | `text-ink` / `text-ink-secondary` / `text-ink-muted` | #1c1c1e / #5b5b61 / #6b6b71 | 투명도로 회색 만들지 않기 |
-| 일반 주요 버튼 | `bg-fill-primary text-on-primary shadow-press` | #1c1c1e | 로그인, 저장, 채팅 전송. 화면당 1개(채팅 전송은 예외) |
-| 에이전트 실행 버튼 | `bg-jade-600 hover:bg-jade-800 text-on-primary shadow-press` | #386652 | 변경하고 알림 보내기. **에이전트 실행 전용** |
+| 일반 주요 버튼 | `bg-fill-primary text-on-primary shadow-press` | #1c1c1e | 로그인, 저장. 화면당 1개 |
+| 아리랑 버튼 | `bg-jade-600 hover:bg-jade-800 text-on-primary shadow-press` | #386652 | **아리랑에게 맡기거나 아리랑이 실행하는 버튼(전송·실행) 전용**: 채팅 전송, 변경하고 알림 보내기, 시트 만들기, 수락하고 바꾸기 |
 | 방금 바뀐 칸 | `bg-jade-50 text-jade-800 font-bold` + `ring-[1.5px] ring-inset ring-jade-600` | #eef8f3 | 3초 뒤 0.6초에 걸쳐 원래대로(6장 DutyTable). 다른 뜻으로 쓰지 않기 |
 | 포커스 | (전역) `outline 2px jade-400` | #76a48f | globals.css에 이미 적용 |
-| 카테고리 글자 | `text-cat-1` · `text-cat-2` · `text-cat-3` (시트) · `text-notice` 알림 | #7c2d4c / #6f430b / #164a7a | 시트 이름이 아니라 **연결된 시트 순서**로 배정(1번째 시트 cat-1 …, 4번째부터 다시 cat-1). `categoryTone()`(`lib/linked-sheets.ts`)으로만 고른다. **바탕색으로 깔지 않기** |
-| 오류 | `text-danger` / `bg-danger-bg` | #b42318 / #fdecea | |
+| 시트 색 | `text-cat-1` · `text-cat-2` · `text-cat-3` (시트) · `text-notice` 알림 | #7c2d4c / #6f430b / #164a7a | 시트 이름이 아니라 **연결된 시트 순서**로 배정(1번째 시트 cat-1 …, 4번째부터 다시 cat-1). `sheetTone()`/`categoryTone()`(`lib/linked-sheets.ts`)으로만 고른다. 쓰는 곳은 셋뿐: 섞인 목록의 카테고리 글자, 시트 패널 **선택된 탭의 글자·2px 밑줄**(`border-cat-N`), 사이드바 "연결된 시트" 줄 앞 **3px×12px 둥근 막대**(`bg-cat-N`). **바탕색으로 깔지 않고 다른 곳에 쓰지 않기** |
+| 오류 | `text-danger` = `text-danger-fg` / `bg-danger-bg` | #b42318 / #fdecea | 동기화 끊김 글자, 실행 실패 사유 |
+| 읽지 않은 알림 숫자 | `bg-danger-fg text-white` | #b42318 | 사이드바 알림함 숫자 동그라미에만 (6장 Sidebar) |
 
 ## 3. 글꼴
 
@@ -45,8 +46,12 @@
 ## 5. 레이아웃
 
 - **사이드바** 240px: 동아리 전환 → 검색 → 홈 · 알림함 · 문서함 → "연결된 시트" 목록 → 맨 아래 내 이름·권한.
-- **상단 바** 56px: 제목(20 750) + 오른쪽 "N초 전 동기화"(캡션) + "구글 시트에서 열기"(텍스트 버튼).
-- **동아리 메인**: 왼쪽 채팅 440px + 오른쪽 시트 패널(탭: 연결된 시트 순서대로 배치표·날짜목록 다음 타임테이블, 이름은 시트 짧은 이름 — 빛소리 예: 찬양 · 아침묵상 · 동방. 선택 탭은 아래 2px `ink` 밑줄). 좁으면 위아래로 쌓임.
+- **상단 바** 56px: 제목(20 750) + 오른쪽 "N초 전 동기화"(캡션 `text-ink-muted`) + "구글 시트에서 열기"(텍스트 버튼).
+  - `/api/sheets` 읽기가 실패하면 그 자리에 `text-danger-fg` "연결이 끊겼어요 · N초 전 데이터"(N = 마지막으로 받은 때, 사유는 `title`). 다시 성공하면 원래대로. 따로 빨간 띠를 깔지 않는다.
+  - 처음 불러오는 동안은 화면 틀(사이드바·상단 바·채팅 자리)을 두고 시트 패널 자리에 "시트를 불러오는 중"(`text-ink-muted`).
+- **브라우저 탭**: 아이콘 `app/icon.svg`(비취 #386652 둥근 사각형 + 흰 "아"). 제목은 첫 화면 "아리랑", 동아리 메인 "아리랑 · {동아리 이름}".
+- **동아리 메인**: 왼쪽 채팅 440px + 오른쪽 시트 패널(탭: 연결된 시트 순서대로 배치표·날짜목록 다음 타임테이블, 이름은 시트 짧은 이름 — 빛소리 예: 찬양 · 아침묵상 · 동방. 선택 탭은 그 시트 색 글자 650 + 아래 2px 그 시트 색 밑줄. 탭이 넘치면 한 줄 가로 스크롤(스크롤바 숨김), 선택된 탭이 보이게 탭 줄만 옮긴다). 좁으면 위아래로 쌓임.
+- **스크롤**: 브라우저 자체 스크롤은 없다. 바깥 틀 = `relative flex h-dvh overflow-hidden`, 그 안의 flex 자식은 세로로 나뉘면 `min-h-0`, 가로로 나뉘면 `min-w-0`. 스크롤은 채팅 메시지 목록·시트 패널(`data-scroll-panel`)·알림함·문서함·사이드바·탭 줄 안에서만이고, **스크롤 상자에는 `relative`를 붙인다**(안의 `sr-only`가 `position:absolute`라 위치 잡힌 조상이 없으면 페이지 기준으로 잡혀 문서 높이를 늘림 → 화면 전체가 올라감). 확인: 어느 화면에서든 `document.scrollingElement.scrollHeight - innerHeight === 0`. 코드로 스크롤할 때 `scrollIntoView`를 쓰지 않고 그 상자만 `scrollTo`(`components/club/scroll-panel.ts`) — `scrollIntoView`는 바깥 화면까지 밀어 올린다.
 - **첫 화면**: 날짜 → 인사말 → 한 줄 요약 → 이번 주 일정표 → (최근 알림 | 내 동아리) 두 열.
 - 본문 최대 폭 980px(첫 화면), 좌우 여백 32px.
 
@@ -56,8 +61,18 @@
 - 채워진 버튼 = 단색 + `shadow-press`(아래 2px). 높이 38~44px, `rounded-md`, 14px 650. **그라데이션·광택 금지.**
 - 보조 동작(다른 사람 고르기, 취소) = 테두리·배경 없는 텍스트 버튼 `text-ink-secondary`, hover 때만 `bg-hover`.
 - 비활성 버튼은 투명도(opacity)로 흐리게 하지 않는다. 배경 없이 `text-ink-muted`.
-- 채팅 전송 = 일반 주요 버튼(`bg-fill-primary` + `shadow-press`). 입력이 비면 배경 없이 `text-ink-muted`.
+- 채팅 전송 = 아리랑 버튼(`bg-jade-600 hover:bg-jade-800 text-white shadow-press`). 입력이 비면(또는 답을 기다리는 중) 배경 없이 `text-ink-muted`.
 - 빠른 명령(채팅 입력창 위) = 흰 바탕 + `ring-1 ring-line-strong` 알약, 13px 650. 한 줄(`flex-nowrap`), 넘치면 가로 스크롤(스크롤바 숨김).
+
+**Sidebar**
+- 메뉴 줄 h-9 14px. 선택 = `bg-hover text-ink font-[650]`.
+- **알림함**: 읽지 않은 알림이 있으면 선택되지 않아도 "알림함" 글자 `font-[650] text-ink`, 오른쪽에 숫자 빨간 동그라미(`bg-danger-fg text-white` 13px 700, 높이·최소 폭 20px, `rounded-full`). 없으면 숫자 없음.
+- **연결된 시트** 줄: 앞에 시트 색 3px×12px 둥근 막대 + 시트 이름. 누르면 그 시트 탭이 열린다(문서함·알림함을 보던 중이어도 홈으로). 시트 패널에 열린 시트 줄은 `bg-hover text-ink font-[650]`.
+
+**로그인 알림 안내** (채팅 맨 위, `components/club/login-notice.tsx`)
+- 로그인·계정 전환 때 읽지 않은 알림이 있으면 그 계정 대화 맨 위에 아리랑 메시지 한 번: "**{이름}님, 새 알림 N건이 있어요.**"(N = 읽지 않은 알림 전체) + 가장 최근 알림 한 줄(`text-ink-secondary`; 교환 요청이면 "{요청자}가 {날짜} 교환을 요청했어요.") + 아래 "알림 안내 버튼" "알림함 열기".
+- **알림 안내 버튼**: 채운 일반 버튼의 작은 크기 — `bg-fill-primary hover:bg-fill-primary-hover text-white shadow-press h-8 px-3 rounded-md text-sm font-[650]`, 왼쪽 정렬. 아리랑에게 맡기는 일이 아니라 화면 이동이라 비취를 쓰지 않는다. 이 안내 메시지에만 쓴다.
+- LLM을 부르지 않는 화면 코드. 안내한 알림 id는 계정별로 기억(sessionStorage)해서 같은 알림으로 다시 안내하지 않는다.
 
 **NameChip** (사람 표시. 아바타 만들지 않기)
 - 기본: `h-[30px] px-3 rounded-full ring-1 ring-inset ring-line-strong text-ink text-sm font-[650]`
@@ -80,6 +95,12 @@
 - **교환 요청 카드** (`action.type === "swap"`, `candidates` 없음, tasks.md 3.5): 날짜목록(당사자 교환) 시트에서 요청자가 상대에게 보내는 요청.
   - 칩 줄 = "요청자 날짜 ⇄ 상대 날짜": 기본 NameChip + 날짜 "12/10 (목)"(14px `text-ink-secondary`), 가운데 `ArrowLeftRight` 16px `text-ink-muted`. 아직 바뀌지 않았으므로 취소선·비취 칩을 쓰지 않는다.
   - 버튼 줄: "취소"(텍스트 버튼) + "교환 요청 보내기"(비취). 보낸 뒤 버튼 자리에 "{상대}의 답을 기다리는 중"(`text-ink-muted`) → 스냅샷 `swaps`의 상태가 바뀌면 "{상대}이 수락해서 바뀌었어요." / "{상대}이 거절했어요." / "답이 없어 만료됐어요."로 바꾼다.
+
+- **시트 생성 카드** (`action.type === "createSheet"`, `action.newSheet`, tasks.md 3.6): 날짜목록형 시트를 새로 만들기 전 확인.
+  - 요약 줄 "**12월 월~목 19일**, 하루 한 명씩 돌아가며 배치해요", 질문 "{시트 이름} 시트를 만들까요?", 맥락 "종류: 날짜목록 · 바꾸는 방식: 당사자 교환".
+  - 칩 줄 대신 **첫 두 주 미리보기**: DateList 줄 모양(날짜 "12/1 (화)" 14px `text-ink-secondary` | 이름 15px 650), 가로선만(`divide-y divide-line border-y border-line`). 카드 안이라 주마다 카드로 나누지 않는다. 나머지는 아래 "+ N일 더"(14px `text-ink-muted`).
+  - 버튼 줄: "취소"(텍스트 버튼) + "시트 만들기"(비취). 끝나면 "시트를 만들었어요." / 취소하면 "만들지 않기로 했어요."
+  - 만들면: 스냅샷을 바로 다시 읽고 새 탭으로 전환(새 탭이 들어온 뒤에 전환해서 첫 탭이 잠깐 보이지 않게). 아리랑 답 아래에 새 시트 **DocRow**(링크 = 새 탭 주소 `…/edit#gid=`, 가짜 모드는 링크 없음).
 
 **DutyTable** (배치표: 역할 × 날짜)
 - 외곽 `shadow-card rounded-lg`, 머리글 `bg-surface-muted text-[13px] font-[650] text-ink-secondary`, 이번 주 열 머리글만 `text-ink font-bold`.
@@ -115,11 +136,12 @@
 - 링크가 비면 "열기" 자리에 "아직 링크가 없어요"(13px `text-ink-muted`), 누를 수 없음(링크로 만들지 않음).
 - 목록은 가로선으로만 나눈다(`divide-y divide-line border-y border-line`). **줄마다 색 바탕·카드 만들지 않기.**
 - 채팅: `tool-searchDocs`가 `ok`면 아리랑 답("**입회원서**를 찾았어요." 한 문장, 주소 없음) 아래에 DocRow 목록. `ok: false`면 `reason`과 문서함 목록(`suggestions` 제목)을 글자로.
+- 시트 생성 뒤: 아리랑 답 아래에 만든 시트 한 줄(분류 "시트").
 
 **링크** (아리랑 답 글자 속 주소, `rich-text.tsx`)
 - http(s) 주소는 자동으로 링크: `text-ink underline decoration-line-strong hover:decoration-ink`, 새 탭(`target="_blank" rel="noopener noreferrer"`).
 - 화면에는 `https://`·`www.`을 뗀 도메인 + 앞부분만, 32자를 넘으면 …로 줄임. 전체 주소는 `title`. 주소 끝 문장부호(마침표·쉼표)는 링크에 넣지 않는다.
-- 비취·파란 글자로 링크를 칠하지 않는다(비취는 에이전트 실행 전용).
+- 비취·파란 글자로 링크를 칠하지 않는다(비취는 아리랑 버튼 전용).
 - 알림함: **담당 날짜별 묶음**(제목 "12/8 (화)" 13px 650 `text-ink-muted`), 항목엔 태그 없음. 같은 날 여러 역할이 알림 1건으로 묶여 오기 때문. 항목 = 알림 문구 + 보낸 시각(캡션), 읽지 않은 알림은 문구를 `font-[650]`. 알림이 없으면 "아직 받은 알림이 없어요."
   - **교환 요청 알림** (`requestId`가 있음): 스냅샷 `swaps`에서 그 요청이 `대기`일 때만 문구 아래 오른쪽 정렬로 "거절"(텍스트 버튼) + "수락하고 바꾸기"(비취). 누른 버튼은 "처리 중…"(수락은 `bg-jade-400`), 그동안 다른 버튼은 막는다. 실행하지 못하면 사유를 버튼 아래 13px `text-danger`.
   - `대기`가 아니면 버튼 대신 "수락함 · 바뀌었어요" / "거절함" / "만료됨" / "취소됨"(13px `text-ink-muted`). **색 배지·바탕을 쓰지 않는다.** 생성 후 24시간이 지난 `대기`는 시트에 적히기 전이라도 "만료됨"으로 본다(`lib/swaps.ts`).

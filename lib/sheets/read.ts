@@ -257,8 +257,9 @@ const DEFAULT_MODE: Record<SheetKind, ChangeMode> = {
 };
 
 /**
- * 탭 `연결된 시트`: 이름 | 종류 | 변경 방식 | 시트ID | 관련
+ * 탭 `연결된 시트`: 이름 | 종류 | 변경 방식 | 시트ID | 관련 | 탭
  * 종류가 목록에 없거나 관련(시트 짧은 이름)이 빈 줄은 건너뜀. 변경 방식이 비었거나 목록에 없으면 종류의 기본값.
+ * `탭`이 비었으면(또는 열이 없으면) tab 을 넣지 않는다 = 파일의 첫 탭.
  */
 export function parseLinkedSheets(rows: Rows): LinkedSheet[] {
   return tableRows(rows).flatMap((get) => {
@@ -267,7 +268,8 @@ export function parseLinkedSheets(rows: Rows): LinkedSheet[] {
     const category = cellText(get("관련"));
     if (!name || !kind || !category) return [];
     const mode = oneOf<ChangeMode>(CHANGE_MODES, cellText(get("변경 방식"))) ?? DEFAULT_MODE[kind];
-    return [{ name, kind, mode, sheetId: cellText(get("시트ID")) ?? "", category }];
+    const tab = cellText(get("탭"));
+    return [{ name, kind, mode, sheetId: cellText(get("시트ID")) ?? "", category, ...(tab ? { tab } : {}) }];
   });
 }
 
@@ -337,7 +339,7 @@ export function parseSwapRequests(rows: Rows): SwapRequest[] {
 }
 
 /**
- * 탭 `설정`: 키 | 값 (동아리이름, 시연기준일). 시트에 남은 다른 키(예전 요일 설정 등)는 읽지 않는다 (v0.4.1)
+ * 탭 `설정`: 키 | 값 (동아리이름, 시연기준일, 새시트파일). 시트에 남은 다른 키(예전 요일 설정 등)는 읽지 않는다 (v0.4.1)
  * v0.4에서 `현재주차` 키는 없어지고 currentWeek 는 동방 G1에서 채운다(readClubSnapshot).
  * 예전 시트에 `현재주차`가 남아 있으면 G1이 비었을 때만 쓰인다.
  */
@@ -351,6 +353,8 @@ export function parseSettings(rows: Rows): ClubSettings {
     clubName: cellText(values.get("동아리이름")) ?? "",
     currentWeek: cellText(values.get("현재주차")) ?? "",
     demoDate: cellDate(values.get("시연기준일")),
+    // 시트 생성이 새 탭을 추가할 파일. 비었으면 키를 넣지 않는다
+    ...(cellText(values.get("새시트파일")) ? { newSheetFileId: cellText(values.get("새시트파일"))! } : {}),
   };
 }
 
@@ -550,7 +554,7 @@ export function parseRoomWeek(sheet: LinkedSheet, rows: Rows): RoomWeek {
 /* ------------------------------------------------------------ 구글에서 읽기 */
 
 /** 탭 이름 → A1 범위 (작은따옴표 이스케이프) */
-function tabRange(tab: string): string {
+export function tabRange(tab: string): string {
   return `'${tab.replace(/'/g, "''")}'`;
 }
 
@@ -634,9 +638,18 @@ async function readSystemRows(): Promise<{ base: Rows[]; swaps: Rows }> {
     const rows = await readTabs(id, [...BASE_SYSTEM_TABS, SYSTEM_TABS.swaps]);
     return { base: rows.slice(0, BASE_SYSTEM_TABS.length), swaps: rows[BASE_SYSTEM_TABS.length] };
   } catch (error) {
-    console.warn(`[readSystem] '${SYSTEM_TABS.swaps}' 탭 없이 다시 읽어요.`, error);
+    // 한도 초과(429)·네트워크 오류는 다시 읽어도 같으므로(오히려 한도를 더 씀) 그대로 던진다.
+    // 탭이 없을 때(400 "Unable to parse range")만 그 탭을 빼고 다시 읽는다.
+    if (!isMissingRangeError(error)) throw error;
+    console.warn(`[readSystem] '${SYSTEM_TABS.swaps}' 탭 없이 다시 읽어요.`);
     return { base: await readTabs(id, BASE_SYSTEM_TABS), swaps: [] };
   }
+}
+
+function isMissingRangeError(error: unknown): boolean {
+  const e = error as { status?: number; code?: number | string; message?: string };
+  const status = e?.status ?? (typeof e?.code === "number" ? e.code : undefined);
+  return status === 400 && /parse range/i.test(e?.message ?? "");
 }
 
 export async function readSystem(): Promise<SystemData> {
@@ -665,9 +678,14 @@ export async function readDutyBoard(sheet: LinkedSheet, baseYear: number): Promi
   return parseDutyBoard(sheet, applications, board, baseYear);
 }
 
-/** 날짜목록형 시트 하나 (첫 탭). baseYear = baseYearOf(settings) */
+/** 날짜목록·타임테이블을 읽을 범위: 연결된 시트에 `탭`이 있으면 그 탭, 없으면 첫 탭 */
+export function sheetTabRange(sheet: Pick<LinkedSheet, "tab">): string {
+  return sheet.tab ? `${tabRange(sheet.tab)}!${FIRST_TAB_RANGE}` : FIRST_TAB_RANGE;
+}
+
+/** 날짜목록형 시트 하나 (`탭` 또는 첫 탭). baseYear = baseYearOf(settings) */
 export async function readDateList(sheet: LinkedSheet, baseYear: number): Promise<DutyBoard> {
-  const [rows] = await readRanges(sheet.sheetId, [FIRST_TAB_RANGE]);
+  const [rows] = await readRanges(sheet.sheetId, [sheetTabRange(sheet)]);
   return parseDateList(sheet, rows, baseYear);
 }
 
@@ -676,26 +694,52 @@ export function readBoard(sheet: LinkedSheet, baseYear: number): Promise<DutyBoa
   return sheet.kind === "날짜목록" ? readDateList(sheet, baseYear) : readDutyBoard(sheet, baseYear);
 }
 
-/** 동방 타임테이블 (첫 탭, 주차 라벨은 G1) */
+/** 동방 타임테이블 (`탭` 또는 첫 탭, 주차 라벨은 G1) */
 export async function readRoomWeek(sheet: LinkedSheet): Promise<RoomWeek> {
-  const [rows] = await readRanges(sheet.sheetId, [FIRST_TAB_RANGE]);
+  const [rows] = await readRanges(sheet.sheetId, [sheetTabRange(sheet)]);
   return parseRoomWeek(sheet, rows);
 }
 
 /* ------------------------------------------------------------ 전체 스냅샷 */
 
-/** GET /api/sheets 가 돌려주는 전체 스냅샷 (구글 API 호출 = 파일 수만큼) */
+/**
+ * GET /api/sheets 가 돌려주는 전체 스냅샷.
+ * 구글 API 호출 = 시스템 시트 1 + **파일 수**만큼 (같은 파일에 든 시트들은 batchGet 한 번으로 같이 읽음).
+ * 구글 시트 읽기 한도는 서비스 계정당 분당 60회라, 시트가 늘어도 호출 수가 늘지 않게 파일별로 묶는다.
+ */
 export async function readClubSnapshot(): Promise<ClubSnapshot> {
   const system = await readSystem();
   const baseYear = baseYearOf(system.settings);
   // 배치표·날짜목록은 연결된 시트 순서 그대로
   const boardSheets = system.linkedSheets.filter((s) => s.kind !== "타임테이블" && s.sheetId);
   const roomSheet = system.linkedSheets.find((s) => s.kind === "타임테이블" && s.sheetId);
+  const sheets = roomSheet ? [...boardSheets, roomSheet] : boardSheets;
 
-  const [boards, room] = await Promise.all([
-    Promise.all(boardSheets.map((sheet) => readBoard(sheet, baseYear))),
-    roomSheet ? readRoomWeek(roomSheet) : Promise.resolve(null),
-  ]);
+  // 시트마다 읽을 범위 → 파일별로 모아 batchGet 한 번씩
+  const rangesOf = (sheet: LinkedSheet): string[] =>
+    sheet.kind === "배치표" ? [tabRange(BOARD_TABS.applications), tabRange(BOARD_TABS.board)] : [sheetTabRange(sheet)];
+  const byFile = new Map<string, string[]>();
+  for (const sheet of sheets) {
+    const list = byFile.get(sheet.sheetId) ?? [];
+    for (const r of rangesOf(sheet)) if (!list.includes(r)) list.push(r);
+    byFile.set(sheet.sheetId, list);
+  }
+  const fileRows = new Map<string, Map<string, Rows>>();
+  await Promise.all(
+    [...byFile].map(async ([fileId, ranges]) => {
+      const rows = await readRanges(fileId, ranges);
+      fileRows.set(fileId, new Map(ranges.map((r, i) => [r, rows[i]])));
+    }),
+  );
+  const rowsOf = (sheet: LinkedSheet): Rows[] => rangesOf(sheet).map((r) => fileRows.get(sheet.sheetId)?.get(r) ?? []);
+
+  const boards = boardSheets.map((sheet) => {
+    const rows = rowsOf(sheet);
+    return sheet.kind === "날짜목록"
+      ? parseDateList(sheet, rows[0], baseYear)
+      : parseDutyBoard(sheet, rows[0], rows[1], baseYear);
+  });
+  const room = roomSheet ? parseRoomWeek(roomSheet, rowsOf(roomSheet)[0]) : null;
 
   return {
     // currentWeek = 동방 G1 (v0.4). G1이 비었으면 예전 설정값
