@@ -12,13 +12,15 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { Category, ClubSnapshot, DemoSession, SwapRequest } from "@/lib/types";
-import { DOC_KINDS } from "@/lib/types";
+import { DOC_KINDS, WEEKDAYS } from "@/lib/types";
 import { findMember, getDuties, roleLabel, searchDocs } from "./tools";
+import { checkRoom } from "./tools/room";
 import {
   proposeApplications,
   proposeAssignmentNotice,
   proposeCandidates,
   proposeCreateSheet,
+  proposeReserve,
   proposeSwap,
 } from "./proposals";
 import { MAX_SHEET_DAYS, SHEET_WEEKDAYS } from "./tools/create-sheet";
@@ -132,6 +134,28 @@ export function createChatTools(snapshot: ClubSnapshot, actor: DemoSession, pend
         if (!known(s)) return unknownSheet(s);
         return proposeSwap(snapshot, actor, { category: s, fromDate, toDate }, pending);
       },
+    }),
+
+    checkRoom: tool({
+      description:
+        "타임테이블(동방 등 30분 칸 × 월~금) 조회. 그 요일의 예약·행사와 빈 시간대를 돌려주고, 시간을 주면 그 시간이 모두 비었는지도 알려 준다. 시트를 바꾸지 않는다.",
+      inputSchema: z.object({
+        day: z.enum(WEEKDAYS).describe("요일 (이번 주)"),
+        start: z.string().optional().describe("물어본 시작 시각 'HH:mm' (예: 3시 → '15:00')"),
+        end: z.string().optional().describe("끝 시각 'HH:mm' (포함 안 함). 없으면 30분"),
+      }),
+      execute: async (input) => checkRoom(snapshot, input),
+    }),
+
+    reserveRoom: tool({
+      description:
+        "타임테이블 빈칸 예약 확인 카드를 만든다. 예약자는 대화하는 사람 본인. 30분 칸이 모두 비어 있을 때만 카드가 나오고, 하나라도 차 있으면 { ok:false, reason, suggestions(같은 날 빈 시간) }. 실제 기록은 사용자가 카드에서 확인한 뒤.",
+      inputSchema: z.object({
+        day: z.enum(WEEKDAYS).describe("요일 (이번 주)"),
+        start: z.string().describe("시작 'HH:mm' (예: 오후 3시 → '15:00')"),
+        end: z.string().optional().describe("끝 'HH:mm' (포함 안 함, 예: 4시까지 → '16:00'). 없으면 30분"),
+      }),
+      execute: async (input) => proposeReserve(snapshot, actor, input),
     }),
 
     createSheet: tool({

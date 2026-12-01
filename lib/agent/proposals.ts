@@ -16,6 +16,7 @@ import type { ActionProposal } from "@/lib/chat";
 import type { AgentAction, Category, ClubSnapshot, DateString, DemoSession, NewSheet, SwapRequest } from "@/lib/types";
 import { createSheetCard, planCreateSheet, type CreateSheetInput } from "./tools/create-sheet";
 import { checkSwap, createSwapRequest, findSwapBoard } from "./tools/swap";
+import { planReserve, type RoomInput } from "./tools/room";
 import { formatNoticeDate } from "./tools/notifications";
 import { formatMonthDay } from "@/lib/date";
 import {
@@ -37,7 +38,8 @@ export type ProposalPlan =
   | { k: "notify"; d: DateString; c?: Category }
   | { k: "apply"; c: Category; d?: DateString; dl?: string }
   | { k: "swap"; c: Category; fd: DateString; td: DateString }
-  | { k: "sheet"; nm: string; c: Category; s: DateString; e: DateString; w: string[]; m?: string[] };
+  | { k: "sheet"; nm: string; c: Category; s: DateString; e: DateString; w: string[]; m?: string[] }
+  | { k: "reserve"; dy: RoomInput["day"]; st: string; en?: string };
 
 /** 계획을 id 로 (base64url JSON). 같은 제안이 여러 번 나와도 카드마다 다르게 끝에 난수 */
 export function encodeProposalId(plan: ProposalPlan): string {
@@ -226,6 +228,31 @@ export function isSwapSheet(snapshot: ClubSnapshot, category: Category): boolean
   return findSwapBoard(snapshot, category) !== null;
 }
 
+/**
+ * 타임테이블 빈칸 예약 카드 — 예약자는 대화하는 사람 본인.
+ * 칸이 하나라도 차 있으면 카드 대신 { ok:false, reason, suggestions(같은 날 빈 시간) }.
+ */
+export function proposeReserve(snapshot: ClubSnapshot, actor: DemoSession, input: RoomInput): ProposalResult {
+  const action = planReserve(snapshot, actor, input);
+  if (!action.ok) return { ok: false, reason: action.reason ?? "예약할 수 없어요.", suggestions: action.suggestions };
+  const room = snapshot.room!;
+  const first = action.changedCells[0];
+  const last = action.changedCells[action.changedCells.length - 1];
+  const end = action.summary.match(/~(\d{2}:\d{2})/)?.[1] ?? "";
+  return {
+    id: encodeProposalId({ k: "reserve", dy: input.day, st: input.start, en: input.end }),
+    overview: `${room.label} ${room.sheet.category} **${first.day} ${first.time}~${end}** 칸이 모두 비어 있어요`,
+    steps: [
+      `${room.sheet.category} 타임테이블(${room.label})에서 ${first.day}요일 ${first.time}~${end} 칸 ${action.changedCells.length}개를 확인했어요. 모두 비어 있어요.`,
+      `예약하면 30분 칸마다 ${actor.name} 이름을 적어요 (셀 병합 안 함, 다른 칸은 그대로).`,
+      `${last.time} 칸까지 적어요.`,
+    ],
+    question: `${first.day}요일 ${first.time}~${end} ${josa(room.sheet.category, "을/를")} ${actor.name} 이름으로 예약할까요?`,
+    context: `${actor.name}님이 ${first.day}요일 ${first.time}~${end} 예약을 부탁했어요.`,
+    action,
+  };
+}
+
 /* ------------------------------------------------------------ 확인 후 */
 
 export interface ResolveInput {
@@ -259,6 +286,11 @@ export function resolveProposal(
 ): Resolved {
   const plan = decodeProposalId(input.proposalId);
   if (!plan) return { error: "확인할 카드를 찾지 못했어요. 다시 요청해 주세요." };
+
+  if (plan.k === "reserve") {
+    // 그 사이 누가 먼저 예약했으면 planReserve 가 ok:false (실행 안 함)
+    return { action: planReserve(snapshot, actor, { day: plan.dy, start: plan.st, end: plan.en }), writesCells: true };
+  }
 
   if (plan.k === "swap") {
     const swapInput = { category: plan.c, fromDate: plan.fd, toDate: plan.td };
@@ -338,6 +370,7 @@ export function appliedReply(action: AgentAction): string {
   }
   const sent = names.length ? `${joinAnd(names)}에게 알림을 보냈어요.` : "";
   const note = action.reason ? ` (${action.reason})` : "";
+  if (action.type === "reserve" && action.changedCells.length) return `예약했어요: **${action.summary}**.${note}`;
   if (action.changedCells.length) return `바꿨어요: **${action.summary}**. ${sent}${note}`.trim();
   return (sent || "완료했어요.") + note;
 }

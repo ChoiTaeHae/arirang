@@ -23,6 +23,8 @@ import { josa } from "@/lib/agent/tools/korean";
 import { checkSwap, createSwapRequest, expiredRequests, planSwapAccept, rejectNotifications } from "@/lib/agent/tools/swap";
 import { proposeSwap, resolveProposal } from "@/lib/agent/proposals";
 import { searchDocs } from "@/lib/agent/tools/docs";
+import { checkRoom, planReserve } from "@/lib/agent/tools/room";
+import { proposeReserve } from "@/lib/agent/proposals";
 import { appendNotifications, isSameDay, writeDutyCell } from "@/lib/sheets/write";
 import {
   dateListValues,
@@ -486,6 +488,88 @@ async function main() {
     assert.deepEqual(r.ranges, ["'청소 당번표'!C5"]);
     const missing = await writeDutyCell(fake(listRows, ["시트1"]), "x", w, "청소 당번표");
     assert.equal(missing.ok, false);
+  });
+
+  // ---------------- T8 동방 빈칸 예약 (seed: 목 15:00 빈칸, 15:30·16:00 장하늘)
+  const roomCat = snap.room!.sheet.category;
+
+  await check("checkRoom: 목 15:00 비어 있음, 15:00~16:00은 아님, 장하늘 15:30~16:30", () => {
+    const one = checkRoom(snap, { day: "목", start: "15:00" });
+    assert.ok(one.ok && one.requested?.free === true);
+    const hour = checkRoom(snap, { day: "목", start: "15:00", end: "16:00" });
+    assert.ok(hour.ok && hour.requested?.free === false);
+    assert.ok(hour.ok && hour.busy.some((b) => b.who === "장하늘" && b.start === "15:30" && b.end === "16:30"));
+    if (hour.ok) console.log("     목 빈 시간:", hour.free.join(", "));
+  });
+
+  await check("reserveRoom: 목 15:00~16:00은 거절 + 같은 날 빈 시간 제안 (1시간 들어가는 곳 먼저)", () => {
+    const r = planReserve(snap, leader, { day: "목", start: "15:00", end: "16:00" });
+    assert.equal(r.ok, false);
+    assert.ok(r.reason?.includes("장하늘"));
+    assert.ok(r.suggestions?.length);
+    assert.ok(!r.suggestions!.includes("목 15:00~15:30") || r.suggestions!.indexOf("목 15:00~15:30") > 0);
+    console.log("     거절:", r.reason);
+    console.log("     제안:", r.suggestions!.slice(0, 3).join(" / "));
+    const p = proposeReserve(snap, leader, { day: "목", start: "15:00", end: "16:00" });
+    assert.ok("ok" in p && p.ok === false);
+  });
+
+  await check("reserveRoom: 목 15:00~15:30은 카드 (칸 1개, 예약자 = 본인)", () => {
+    const p = proposeReserve(snap, leader, { day: "목", start: "15:00", end: "15:30" });
+    assert.ok(!("ok" in p), "카드가 나와야 함");
+    if ("ok" in p) return;
+    assert.equal(p.question, `목요일 15:00~15:30 ${josa(roomCat, "을/를")} 김가람 이름으로 예약할까요?`);
+    assert.deepEqual(p.action.changedCells, [
+      { category: roomCat, day: "목", time: "15:00", before: null, after: "김가람" },
+    ]);
+    const r = resolveProposal(snap, leader, { proposalId: p.id });
+    assert.ok(!("error" in r) && r.writesCells && r.action.ok);
+  });
+
+  await check("reserveRoom 거절: 30분 단위 아님·끝이 앞섬·운영 시간 밖·지난 요일(월)·행사 칸(수 18:00)", () => {
+    assert.equal(planReserve(snap, leader, { day: "목", start: "15:15" }).ok, false);
+    assert.equal(planReserve(snap, leader, { day: "목", start: "16:00", end: "15:00" }).ok, false);
+    assert.equal(planReserve(snap, leader, { day: "목", start: "21:00" }).ok, false);
+    assert.equal(planReserve(snap, leader, { day: "월", start: "15:00" }).ok, false);
+    const event = planReserve(snap, leader, { day: "수", start: "18:00" });
+    assert.equal(event.ok, false);
+  });
+
+  await check("확인 후 기록: 목 15:00 칸 1개만, 그 사이 차면 쓰지 않음", async () => {
+    const room = snap.room!;
+    const roomRows: (string | null)[][] = [
+      ["동방 순모임 타임테이블", null, null, null, null, null, room.label],
+      ["", ...room.days],
+      ...room.times.map((t, i) => [t, ...room.cells[i]]),
+    ];
+    const roomWrites: string[] = [];
+    const roomFake = {
+      spreadsheets: {
+        get: async () => ({ data: { sheets: [{ properties: { title: "시트1" } }] } }),
+        values: {
+          get: async ({ range }: { range: string }) => ({
+            data: { values: range.includes("알림함") ? [["id", "받는사람"]] : roomRows },
+          }),
+          batchUpdate: async (req: { requestBody: { data: { range: string }[] } }) => {
+            roomWrites.push(...req.requestBody.data.map((d) => d.range));
+            return { data: {} };
+          },
+          append: async () => ({ data: {} }),
+        },
+      },
+    } as unknown as sheets_v4.Sheets;
+    const s = structuredClone(snap);
+    s.room!.sheet.sheetId = "room";
+    const a = planReserve(s, leader, { day: "목", start: "15:00", end: "15:30" });
+    const done = await executeAction(roomFake, s, a, { systemSpreadsheetId: "system" });
+    assert.ok(done.ok, done.reason);
+    assert.deepEqual(roomWrites, ["'시트1'!E15"]); // 목 = E열, 15:00 = 15행
+    // 그 사이 다른 사람이 15:00을 채움 → 쓰지 않음
+    roomWrites.length = 0;
+    roomRows[2 + room.times.indexOf("15:00")][1 + room.days.indexOf("목")] = "황보람";
+    const again = await executeAction(roomFake, s, a, { systemSpreadsheetId: "system" });
+    assert.equal(again.ok, false);
+    assert.equal(roomWrites.length, 0);
   });
 
   console.log(`\n${passed}개 통과`);
