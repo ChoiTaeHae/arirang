@@ -18,8 +18,9 @@ import {
 } from "ai";
 import type { DemoSession, SwapRequest } from "@/lib/types";
 import { getSheetsClient, getSystemSpreadsheetId } from "@/lib/sheets/client";
-import { readClubSnapshot } from "@/lib/sheets/read";
+import { loadSnapshot } from "@/lib/sheets/snapshot-cache";
 import { syncSwaps } from "@/lib/agent/swap-store";
+import { expiredRequests } from "@/lib/agent/tools/swap";
 import { getModel } from "@/lib/llm";
 import { buildSystemPrompt } from "@/lib/agent/prompt";
 import { createChatTools } from "@/lib/agent/chat-tools";
@@ -46,14 +47,19 @@ export async function POST(req: Request) {
   let snapshot;
   let pending: SwapRequest[] = [];
   try {
-    snapshot = await readClubSnapshot();
-    // 교환 시트가 있을 때만 교환요청 탭을 읽는다 (만료 처리 포함)
-    if (snapshot.boards.some((b) => b.sheet.mode === "당사자 교환")) {
-      pending = (await syncSwaps(getSheetsClient(), getSystemSpreadsheetId(), snapshot)).pending;
+    // 화면 polling 과 같은 캐시를 쓴다 (구글 읽기 한도 분당 60회, lib/sheets/snapshot-cache.ts).
+    // 조회·제안만 하므로 몇 초 묵은 값이어도 되고, 실행(/api/chat/confirm)은 시트를 새로 읽어 다시 검사한다.
+    snapshot = await loadSnapshot();
+    // 교환요청 탭은 스냅샷에 이미 있음. 만료 처리할 요청이 있을 때만 탭을 다시 읽어 상태를 적는다
+    const now = new Date();
+    if (expiredRequests(snapshot.swaps, now).length > 0) {
+      pending = (await syncSwaps(getSheetsClient(), getSystemSpreadsheetId(), snapshot, now)).pending;
+    } else {
+      pending = snapshot.swaps.filter((r) => r.status === "대기");
     }
   } catch (error) {
     console.error("[POST /api/chat] 시트 읽기 실패", error);
-    return Response.json({ error: "구글 시트를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요." }, { status: 500 });
+    return Response.json({ error: "구글 시트를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요." }, { status: 503 });
   }
   if (!snapshot.members.some((m) => m.id === actor.memberId)) {
     return Response.json({ error: "부원 목록에 없는 계정이에요. 다시 로그인해 주세요." }, { status: 403 });

@@ -12,6 +12,7 @@
 import type { NextRequest } from "next/server";
 import type { AgentAction, DemoSession, SwapRequest } from "@/lib/types";
 import { getSheetsClient, getSystemSpreadsheetId } from "@/lib/sheets/client";
+import { invalidateSnapshot } from "@/lib/sheets/snapshot-cache";
 import { readClubSnapshot } from "@/lib/sheets/read";
 import { appendNotifications } from "@/lib/sheets/write";
 import { updateSwapRows } from "@/lib/sheets/swaps";
@@ -101,5 +102,8 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/swaps/[id]"
   } catch (error) {
     console.error("[POST /api/swaps]", error);
     return Response.json({ error: "처리 중 문제가 생겼어요. 시트를 확인해 주세요." }, { status: 500 });
+  } finally {
+    // 시트를 썼을 수 있으니 /api/sheets 캐시를 비워, 화면이 바로 다시 읽을 때 바뀐 내용을 받게
+    invalidateSnapshot();
   }
 }

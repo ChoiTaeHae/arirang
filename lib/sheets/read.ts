@@ -638,9 +638,18 @@ async function readSystemRows(): Promise<{ base: Rows[]; swaps: Rows }> {
     const rows = await readTabs(id, [...BASE_SYSTEM_TABS, SYSTEM_TABS.swaps]);
     return { base: rows.slice(0, BASE_SYSTEM_TABS.length), swaps: rows[BASE_SYSTEM_TABS.length] };
   } catch (error) {
-    console.warn(`[readSystem] '${SYSTEM_TABS.swaps}' 탭 없이 다시 읽어요.`, error);
+    // 한도 초과(429)·네트워크 오류는 다시 읽어도 같으므로(오히려 한도를 더 씀) 그대로 던진다.
+    // 탭이 없을 때(400 "Unable to parse range")만 그 탭을 빼고 다시 읽는다.
+    if (!isMissingRangeError(error)) throw error;
+    console.warn(`[readSystem] '${SYSTEM_TABS.swaps}' 탭 없이 다시 읽어요.`);
     return { base: await readTabs(id, BASE_SYSTEM_TABS), swaps: [] };
   }
+}
+
+function isMissingRangeError(error: unknown): boolean {
+  const e = error as { status?: number; code?: number | string; message?: string };
+  const status = e?.status ?? (typeof e?.code === "number" ? e.code : undefined);
+  return status === 400 && /parse range/i.test(e?.message ?? "");
 }
 
 export async function readSystem(): Promise<SystemData> {
@@ -693,18 +702,44 @@ export async function readRoomWeek(sheet: LinkedSheet): Promise<RoomWeek> {
 
 /* ------------------------------------------------------------ 전체 스냅샷 */
 
-/** GET /api/sheets 가 돌려주는 전체 스냅샷 (구글 API 호출 = 파일 수만큼) */
+/**
+ * GET /api/sheets 가 돌려주는 전체 스냅샷.
+ * 구글 API 호출 = 시스템 시트 1 + **파일 수**만큼 (같은 파일에 든 시트들은 batchGet 한 번으로 같이 읽음).
+ * 구글 시트 읽기 한도는 서비스 계정당 분당 60회라, 시트가 늘어도 호출 수가 늘지 않게 파일별로 묶는다.
+ */
 export async function readClubSnapshot(): Promise<ClubSnapshot> {
   const system = await readSystem();
   const baseYear = baseYearOf(system.settings);
   // 배치표·날짜목록은 연결된 시트 순서 그대로
   const boardSheets = system.linkedSheets.filter((s) => s.kind !== "타임테이블" && s.sheetId);
   const roomSheet = system.linkedSheets.find((s) => s.kind === "타임테이블" && s.sheetId);
+  const sheets = roomSheet ? [...boardSheets, roomSheet] : boardSheets;
 
-  const [boards, room] = await Promise.all([
-    Promise.all(boardSheets.map((sheet) => readBoard(sheet, baseYear))),
-    roomSheet ? readRoomWeek(roomSheet) : Promise.resolve(null),
-  ]);
+  // 시트마다 읽을 범위 → 파일별로 모아 batchGet 한 번씩
+  const rangesOf = (sheet: LinkedSheet): string[] =>
+    sheet.kind === "배치표" ? [tabRange(BOARD_TABS.applications), tabRange(BOARD_TABS.board)] : [sheetTabRange(sheet)];
+  const byFile = new Map<string, string[]>();
+  for (const sheet of sheets) {
+    const list = byFile.get(sheet.sheetId) ?? [];
+    for (const r of rangesOf(sheet)) if (!list.includes(r)) list.push(r);
+    byFile.set(sheet.sheetId, list);
+  }
+  const fileRows = new Map<string, Map<string, Rows>>();
+  await Promise.all(
+    [...byFile].map(async ([fileId, ranges]) => {
+      const rows = await readRanges(fileId, ranges);
+      fileRows.set(fileId, new Map(ranges.map((r, i) => [r, rows[i]])));
+    }),
+  );
+  const rowsOf = (sheet: LinkedSheet): Rows[] => rangesOf(sheet).map((r) => fileRows.get(sheet.sheetId)?.get(r) ?? []);
+
+  const boards = boardSheets.map((sheet) => {
+    const rows = rowsOf(sheet);
+    return sheet.kind === "날짜목록"
+      ? parseDateList(sheet, rows[0], baseYear)
+      : parseDutyBoard(sheet, rows[0], rows[1], baseYear);
+  });
+  const room = roomSheet ? parseRoomWeek(roomSheet, rowsOf(roomSheet)[0]) : null;
 
   return {
     // currentWeek = 동방 G1 (v0.4). G1이 비었으면 예전 설정값

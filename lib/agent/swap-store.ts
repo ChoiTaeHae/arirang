@@ -7,6 +7,7 @@
 import type { sheets_v4 } from "googleapis";
 import type { ClubSnapshot, SwapRequest } from "@/lib/types";
 import { appendNotifications } from "@/lib/sheets/write";
+import { invalidateSnapshot } from "@/lib/sheets/snapshot-cache";
 import { readSwapTable, updateSwapRows, type SwapTable } from "@/lib/sheets/swaps";
 import { expireNotifications, expiredRequests } from "./tools/swap";
 
@@ -43,6 +44,7 @@ export async function syncSwaps(
       const row = table.rows.find((r) => r.row === u.row);
       if (row) row.request = u.request;
     }
+    invalidateSnapshot();
   }
 
   return { table, pending: table.rows.map((r) => r.request).filter((r) => r.status === "대기") };
