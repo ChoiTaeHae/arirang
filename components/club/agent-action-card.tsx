@@ -20,7 +20,7 @@ interface AgentActionCardProps {
   onConfirm: (choice?: string) => void;
   /** 단일 제안 모양의 "다른 사람 고르기" */
   onChooseAnother: () => void;
-  /** 후보 중에서 고르기·알림만·교환 요청 모양의 "취소" */
+  /** 후보 중에서 고르기·알림만·교환 요청·시트 생성·동방 예약 모양의 "취소" */
   onCancel: () => void;
   /**
    * 교환 요청 카드를 보낸 뒤: 스냅샷 swaps 에서 찾은 그 요청 (상태는 만료 판정까지 한 값).
@@ -55,10 +55,12 @@ export function AgentActionCard({
   const swap = !picking && action.type === "swap";
   // 시트 생성 (날짜목록형, tasks.md 3.6): action.newSheet = 만들 시트 미리보기
   const create = !picking && action.type === "createSheet" ? (action.newSheet ?? null) : null;
+  // 동방 예약 (타임테이블, T8): changedCells = 예약할 30분 칸들
+  const reserve = !picking && action.type === "reserve";
   // 칸은 안 바꾸고 알림만 보내는 카드 (배치 알림·신청 받기)
-  const noticeOnly = !picking && !swap && !create && action.changedCells.length === 0;
+  const noticeOnly = !picking && !swap && !create && !reserve && action.changedCells.length === 0;
   // 취소 버튼을 쓰는 모양 (단일 제안 모양만 "다른 사람 고르기")
-  const cancellable = picking || noticeOnly || swap || create !== null;
+  const cancellable = picking || noticeOnly || swap || reserve || create !== null;
   const active = state === "pending" || state === "applying";
   const locked = disabled || state !== "pending";
   const canConfirm = !locked && (!picking || choice !== null);
@@ -122,6 +124,8 @@ export function AgentActionCard({
           <SwapChips cells={action.changedCells} />
         ) : create ? (
           <SheetPreview sheet={create} />
+        ) : reserve ? (
+          <ReserveChips cells={action.changedCells} />
         ) : (
           <ul className="mt-4 space-y-2">
             {action.changedCells.map((cell, i) => (
@@ -170,6 +174,8 @@ export function AgentActionCard({
                     ? "교환 요청 보내기"
                     : create
                       ? "시트 만들기"
+                      : reserve
+                      ? "예약하기"
                       : noticeOnly
                       ? "알림 보내기"
                       : "변경하고 알림 보내기"}
@@ -182,6 +188,8 @@ export function AgentActionCard({
                   ? swapProgressText(action.changedCells, swapRequest)
                   : create
                     ? "시트를 만들었어요."
+                    : reserve
+                    ? "예약했어요."
                     : noticeOnly
                     ? "알림을 보냈어요."
                     : "시트에 반영했어요."
@@ -191,6 +199,8 @@ export function AgentActionCard({
                     ? "요청하지 않기로 했어요."
                     : create
                       ? "만들지 않기로 했어요."
+                      : reserve
+                      ? "예약하지 않기로 했어요."
                       : cancellable
                       ? "바꾸지 않기로 했어요."
                       : "다른 사람을 고르기로 했어요."}
@@ -224,6 +234,35 @@ function SwapChips({ cells }: { cells: ChangedCell[] }) {
         {side(mine.before, mine.date)}
         <ArrowLeftRight className="size-4 text-ink-muted" />
         {side(theirs.before, theirs.date)}
+      </span>
+    </div>
+  );
+}
+
+/** "15:30" + 30분 → "16:00" (타임테이블 칸은 30분 단위) */
+function addHalfHour(time: string): string {
+  const [h, m] = time.split(":").map(Number);
+  const total = h * 60 + m + 30;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/**
+ * 동방 예약 미리보기: 30분 칸마다 칩을 반복하지 않고 한 줄 — "목 15:00~16:00" + 예약자 칩(들어옴).
+ * 끝 시각 = 마지막 칸 time + 30분.
+ */
+function ReserveChips({ cells }: { cells: ChangedCell[] }) {
+  const first = cells[0];
+  const last = cells[cells.length - 1];
+  if (!first?.day || !first.time || !last?.time || !first.after) return null;
+  const range = `${first.day} ${first.time}~${addHalfHour(last.time)}`;
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-2">
+      <span className="sr-only">
+        {range}에 {first.after} 예약
+      </span>
+      <span aria-hidden className="contents">
+        <span className="text-sm whitespace-nowrap text-ink-secondary">{range}</span>
+        <NameChip name={first.after} variant="in" />
       </span>
     </div>
   );

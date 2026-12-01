@@ -35,6 +35,7 @@ const PROPOSAL_TOOLS = new Set([
   "tool-requestApplications",
   "tool-requestSwap",
   "tool-createSheet",
+  "tool-reserveRoom",
 ]);
 
 const RETRY_TEXT = "잠시 뒤 다시 시도해 주세요.";
@@ -348,7 +349,8 @@ function toChatMessage(
         state: states[output.id] ?? "pending",
         requestId: requestIds[output.id],
       });
-    } else if (isRejection(output)) {
+    } else if (isRejection(output) && part.type !== "tool-reserveRoom") {
+      // 동방 예약 거절은 아리 답이 사유와 빈 시간 제안(suggestions)을 같이 말하므로(prompt 6-2-1) 사유를 또 끼우지 않는다
       parts.push({ type: "text", text: output.reason });
     }
   }
