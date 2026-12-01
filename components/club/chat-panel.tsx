@@ -7,6 +7,7 @@ import { findSwap } from "@/lib/swaps";
 import { CREATE_SHEET_COMMAND, QUICK_COMMANDS as MOCK_QUICK_COMMANDS } from "@/lib/mock/chat";
 import { USE_MOCK } from "@/lib/snapshot";
 import { AgentActionCard } from "./agent-action-card";
+import { AriRow } from "./ari-row";
 import { DocList } from "./doc-row";
 import { LoginNoticeItem, useLoginNotices } from "./login-notice";
 import { RichText } from "./rich-text";
@@ -77,13 +78,15 @@ export function ChatPanel({ snapshot, actor, onActionApplied, onOpenInbox }: Cha
         aria-live="polite"
         className="relative min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-6"
       >
-        {notices.map((n) => (
-          <LoginNoticeItem key={n.id} notice={n} onOpenInbox={onOpenInbox} />
+        {notices.map((n, i) => (
+          <LoginNoticeItem key={n.id} notice={n} showAvatar={i === 0} onOpenInbox={onOpenInbox} />
         ))}
-        {messages.map((m) => (
+        {messages.map((m, i) => (
           <MessageItem
             key={m.id}
             message={m}
+            // 연속된 아리 메시지는 첫 메시지에만 프로필 (맨 위 로그인 알림 안내도 아리 메시지)
+            showAvatar={i === 0 ? notices.length === 0 : messages[i - 1].role !== "assistant"}
             swaps={snapshot.swaps}
             busy={busy}
             onConfirm={confirmAction}
@@ -92,7 +95,7 @@ export function ChatPanel({ snapshot, actor, onActionApplied, onOpenInbox }: Cha
           />
         ))}
         {status === "submitted" && (
-          <p className="text-[13px] leading-[18px] text-ink-muted">아리랑이 시트를 확인하고 있어요.</p>
+          <p className="text-[13px] leading-[18px] text-ink-muted">아리가 시트를 확인하고 있어요.</p>
         )}
       </div>
 
@@ -117,13 +120,13 @@ export function ChatPanel({ snapshot, actor, onActionApplied, onOpenInbox }: Cha
           className="flex items-center gap-2 rounded-md bg-canvas p-1.5 ring-1 ring-line-strong focus-within:ring-2 focus-within:ring-jade-400"
         >
           <label htmlFor="chat-input" className="sr-only">
-            아리랑에게 부탁하기
+            아리에게 부탁하기
           </label>
           <input
             id="chat-input"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="아리랑에게 부탁할 일을 적어 주세요"
+            placeholder="아리에게 부탁할 일을 적어 주세요"
             autoComplete="off"
             className="h-[38px] min-w-0 flex-1 bg-transparent px-2.5 text-[15px] text-ink outline-none placeholder:text-ink-muted focus-visible:outline-none"
           />
@@ -148,6 +151,7 @@ export function ChatPanel({ snapshot, actor, onActionApplied, onOpenInbox }: Cha
 
 function MessageItem({
   message,
+  showAvatar,
   swaps,
   busy,
   onConfirm,
@@ -155,6 +159,8 @@ function MessageItem({
   onCancel,
 }: {
   message: ChatMessage;
+  /** 아리 메시지 앞 프로필을 보일지 (연속된 아리 메시지의 첫 메시지만) */
+  showAvatar: boolean;
   /** 교환 요청 카드가 보낸 요청의 상태를 찾을 곳 (club-screen 이 만료 판정까지 한 값) */
   swaps: SwapRequest[];
   busy: boolean;
@@ -175,28 +181,30 @@ function MessageItem({
 
   // 아리랑 답 = 말풍선 없이 본문 글자. 시트 변경 제안은 카드로, 찾은 문서는 문서 줄 목록으로
   return (
-    <div className="space-y-3">
-      <span className="sr-only">아리랑: </span>
-      {message.parts.map((p, i) =>
-        p.type === "text" ? (
-          <p key={i} className="text-[15px] leading-[23px] whitespace-pre-line text-ink">
-            <RichText text={p.text} />
-          </p>
-        ) : p.type === "docs" ? (
-          <DocList key={i} docs={p.docs} />
-        ) : (
-          <AgentActionCard
-            key={p.proposal.id}
-            proposal={p.proposal}
-            state={p.state}
-            swapRequest={findSwap(swaps, p.requestId)}
-            disabled={busy}
-            onConfirm={(choice) => onConfirm(p.proposal.id, choice)}
-            onChooseAnother={() => onChooseAnother(p.proposal.id)}
-            onCancel={() => onCancel(p.proposal.id)}
-          />
-        ),
-      )}
-    </div>
+    <AriRow showAvatar={showAvatar}>
+      <div className="space-y-3">
+        <span className="sr-only">아리: </span>
+        {message.parts.map((p, i) =>
+          p.type === "text" ? (
+            <p key={i} className="text-[15px] leading-[23px] whitespace-pre-line text-ink">
+              <RichText text={p.text} />
+            </p>
+          ) : p.type === "docs" ? (
+            <DocList key={i} docs={p.docs} />
+          ) : (
+            <AgentActionCard
+              key={p.proposal.id}
+              proposal={p.proposal}
+              state={p.state}
+              swapRequest={findSwap(swaps, p.requestId)}
+              disabled={busy}
+              onConfirm={(choice) => onConfirm(p.proposal.id, choice)}
+              onChooseAnother={() => onChooseAnother(p.proposal.id)}
+              onCancel={() => onCancel(p.proposal.id)}
+            />
+          ),
+        )}
+      </div>
+    </AriRow>
   );
 }
