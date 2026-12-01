@@ -12,7 +12,14 @@ import { z } from "zod";
 import type { Category, ClubSnapshot, DemoSession, SwapRequest } from "@/lib/types";
 import { DOC_KINDS } from "@/lib/types";
 import { findMember, getDuties, roleLabel, searchDocs } from "./tools";
-import { proposeApplications, proposeAssignmentNotice, proposeCandidates, proposeSwap } from "./proposals";
+import {
+  proposeApplications,
+  proposeAssignmentNotice,
+  proposeCandidates,
+  proposeCreateSheet,
+  proposeSwap,
+} from "./proposals";
+import { MAX_SHEET_DAYS, SHEET_WEEKDAYS } from "./tools/create-sheet";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD");
 
@@ -122,6 +129,27 @@ export function createChatTools(snapshot: ClubSnapshot, actor: DemoSession, pend
       execute: async ({ sheet: s, fromDate, toDate }) => {
         if (!known(s)) return unknownSheet(s);
         return proposeSwap(snapshot, actor, { category: s, fromDate, toDate }, pending);
+      },
+    }),
+
+    createSheet: tool({
+      description: `새 당번표처럼 '날짜마다 한 사람'인 시트(날짜목록형, 당사자 교환)를 만드는 확인 카드를 만든다. 사용자의 말에서 설정값만 뽑아 넣는다. 날짜 목록과 첫 배치(대상을 순서대로 돌림)는 코드가 만든다. 한 번에 ${MAX_SHEET_DAYS}일까지. 시트는 사용자가 카드에서 확인해야 만들어진다.`,
+      inputSchema: z.object({
+        name: z.string().describe("시트 이름 = 새 탭 이름 (예: '청소 당번표')"),
+        category: z.string().describe("짧은 이름 = 화면 탭 이름, 연결된 시트와 겹치지 않게 (예: '청소')"),
+        startDate: date.describe("시작일 YYYY-MM-DD (예: '12월'이면 그 달 1일)"),
+        endDate: date.describe("종료일 YYYY-MM-DD, 포함 (예: '12월'이면 그 달 마지막 날)"),
+        weekdays: z.array(z.enum(SHEET_WEEKDAYS)).min(1).describe("하는 요일 (예: 월~목 → ['월','화','수','목'])"),
+        members: z
+          .array(z.string())
+          .optional()
+          .describe("돌아가며 맡을 사람 이름(성 포함). 부원 전체면 넣지 않는다"),
+      }),
+      execute: async (input) => {
+        if (!snapshot.settings.newSheetFileId) {
+          return { ok: false as const, reason: "설정 탭에 '새시트파일'이 없어서 아직 시트를 만들 수 없어요." };
+        }
+        return proposeCreateSheet(snapshot, actor, input);
       },
     }),
   };

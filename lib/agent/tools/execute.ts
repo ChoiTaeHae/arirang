@@ -45,7 +45,7 @@ export async function executeAction(
       seq: cell.seq ?? null,
       before: cell.before,
       after: cell.after,
-    });
+    }, board.sheet.tab);
     if (!res.ok) return failed(res.reason ?? "시트에 쓰지 못했어요.");
   }
 
@@ -58,6 +58,7 @@ export async function executeAction(
       sheets,
       room.sheet.sheetId,
       roomCells.map((c) => ({ day: c.day!, time: c.time!, before: c.before, after: c.after })),
+      room.sheet.tab,
     );
     if (!res.ok) return failed(res.reason ?? "시트에 쓰지 못했어요.");
   }

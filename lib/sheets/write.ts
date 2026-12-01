@@ -165,17 +165,37 @@ function locateList(rows: Cell[][], tab: string, w: DutyCellWrite): Located | st
 }
 
 /**
+ * 쓸 탭 고르기: 연결된 시트에 `탭`이 있으면 그 탭(파일에 없으면 null), 없으면 `prefer` 탭이 있을 때 그것, 아니면 첫 탭
+ */
+function pickTab(titles: string[], tab: string | undefined, prefer?: string): string | null {
+  if (tab) return titles.includes(tab) ? tab : null;
+  if (prefer && titles.includes(prefer)) return prefer;
+  return titles[0] ?? null;
+}
+
+/**
  * (날짜, 역할, 순번) 칸을 찾아 after 로 바꾼다. 값만 쓰고 색·서식은 건드리지 않는다.
- * 탭: `배치표` 탭이 있으면 그것, 없으면 첫 탭. 머리글('역할 | 순번')이 있으면 배치표형, 없으면 날짜목록형으로 찾는다.
+ * 탭: `tab`(연결된 시트 `탭` 열)이 있으면 그 탭, 없으면 `배치표` 탭이 있으면 그것, 없으면 첫 탭.
+ * 머리글('역할 | 순번')이 있으면 배치표형, 없으면 날짜목록형으로 찾는다.
  */
 export async function writeDutyCell(
   sheets: Sheets,
   spreadsheetId: string,
   write: DutyCellWrite,
+  tab?: string,
 ): Promise<WriteResult> {
   const titles = await tabTitles(sheets, spreadsheetId);
-  const tab = titles.includes("배치표") ? "배치표" : titles[0];
-  if (!tab) return { ok: false, reason: "시트에 탭이 없어요." };
+  const target = pickTab(titles, tab, "배치표");
+  if (!target) return { ok: false, reason: tab ? `시트에 '${tab}' 탭이 없어요.` : "시트에 탭이 없어요." };
+  return writeDutyCellIn(sheets, spreadsheetId, target, write);
+}
+
+async function writeDutyCellIn(
+  sheets: Sheets,
+  spreadsheetId: string,
+  tab: string,
+  write: DutyCellWrite,
+): Promise<WriteResult> {
 
   const rows = await readTab(sheets, spreadsheetId, `${a1Tab(tab)}!A1:Z200`);
   const headerRow = rows.findIndex((r) => text(r[0]) === "역할" && text(r[1]) === "순번");
@@ -208,17 +228,18 @@ export interface RoomCellWrite {
 }
 
 /**
- * 타임테이블(첫 탭, 예: `시트1`)에서 여러 칸을 한 번에 쓴다.
+ * 타임테이블(`tab` 또는 첫 탭, 예: `시트1`)에서 여러 칸을 한 번에 쓴다.
  * 요일 머리글 행(월~금), A열 = 시간. 한 칸이라도 before 와 다르면 아무것도 쓰지 않는다.
  */
 export async function writeRoomCells(
   sheets: Sheets,
   spreadsheetId: string,
   writes: RoomCellWrite[],
+  tabName?: string,
 ): Promise<WriteResult> {
   if (writes.length === 0) return { ok: true, ranges: [] };
-  const [tab] = await tabTitles(sheets, spreadsheetId);
-  if (!tab) return { ok: false, reason: "시트에 탭이 없어요." };
+  const tab = pickTab(await tabTitles(sheets, spreadsheetId), tabName);
+  if (!tab) return { ok: false, reason: tabName ? `시트에 '${tabName}' 탭이 없어요.` : "시트에 탭이 없어요." };
   const rows = await readTab(sheets, spreadsheetId, `${a1Tab(tab)}!A1:H40`);
 
   const dayRow = rows.findIndex((r) => r.some((v) => text(v) === "월") && r.some((v) => text(v) === "금"));

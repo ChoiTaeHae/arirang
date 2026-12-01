@@ -88,12 +88,19 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
       setAppliedActions((prev) => [...prev, stamped]);
       if (swap) setSwapOverrides((prev) => [...prev.filter((o) => o.id !== swap.id), swap]);
       // 5초 polling 을 기다리지 않고 바로 다시 읽기. 새 값이 오면 겹친 것은 걷어 냄
-      // (가짜 데이터는 시트가 안 바뀌므로 배치 변경은 계속 겹침. 교환 요청 결과는 lib/mock/swaps.ts 에 남아 있어 다시 읽으면 나옴)
-      if (!USE_MOCK || swap) {
+      // (가짜 데이터는 시트가 안 바뀌므로 배치 변경은 계속 겹침. 교환 요청 결과·만든 시트는 lib/mock/swaps.ts·sheets.ts 에 남아 있어 다시 읽으면 나옴)
+      if (!USE_MOCK || swap || action.newSheet) {
         void refresh().finally(() => {
+          // 시트 생성: 새 탭이 들어온 스냅샷을 받은 뒤 그 탭으로 (먼저 바꾸면 없는 탭이라 첫 탭이 잠깐 보임)
+          if (action.newSheet) setPickedTab(action.newSheet.sheet.category);
           if (!USE_MOCK) setAppliedActions((prev) => prev.filter((a) => a !== stamped));
           if (swap) setSwapOverrides((prev) => prev.filter((o) => o !== swap));
         });
+      }
+      if (action.newSheet) {
+        setView("home");
+        setFreshIds(new Set());
+        return;
       }
       const cells = action.changedCells;
       if (cells.length === 0) return;

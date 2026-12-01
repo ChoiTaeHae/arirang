@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ChatMessage } from "@/lib/chat";
 import type { AgentAction, ClubSnapshot, DemoSession, SwapRequest } from "@/lib/types";
 import { findSwap } from "@/lib/swaps";
-import { QUICK_COMMANDS as MOCK_QUICK_COMMANDS } from "@/lib/mock/chat";
+import { CREATE_SHEET_COMMAND, QUICK_COMMANDS as MOCK_QUICK_COMMANDS } from "@/lib/mock/chat";
 import { USE_MOCK } from "@/lib/snapshot";
 import { AgentActionCard } from "./agent-action-card";
 import { DocList } from "./doc-row";
@@ -13,7 +13,7 @@ import { useAgentChat } from "./use-agent-chat";
 import { cn } from "@/lib/utils";
 
 /**
- * 채팅 입력창 위 빠른 명령. 진짜 아리랑에는 타임테이블 예약 도구가 아직 없어서 배치 알림으로.
+ * 채팅 입력창 위 빠른 명령. 진짜 아리랑에는 타임테이블 예약 도구가 아직 없어서 배치 알림으로. 마지막은 시트 생성(대표 계정으로).
  * 빠짐 예시는 첫 번째 배치표 시트의 짧은 이름을 넣는다 (시트 이름을 코드에 고정하지 않기).
  */
 function quickCommands(snapshot: ClubSnapshot): readonly string[] {
@@ -23,6 +23,7 @@ function quickCommands(snapshot: ClubSnapshot): readonly string[] {
     "이번 주 담당자 알려줘",
     ...(board ? [`한별빛 12/8 ${board.sheet.category} 못 한대`] : []),
     "12/8 배치 알림 보내줘",
+    CREATE_SHEET_COMMAND,
   ];
 }
 

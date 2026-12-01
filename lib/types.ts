@@ -54,6 +54,11 @@ export interface LinkedSheet {
   mode: ChangeMode; // 변경 방식
   sheetId: string;
   category: Category;
+  /**
+   * 읽고 쓸 탭 이름 (연결된 시트 `탭` 열). 없으면 파일의 첫 탭 (배치표형은 `신청`·`배치표` 탭 고정이라 쓰지 않음).
+   * 시트 생성(createSheet)으로 만든 시트는 `새시트파일` 한 파일에 탭으로 들어가므로 여기에 탭 이름이 있다 (12/1 T7)
+   */
+  tab?: string;
 }
 
 /** 탭 `문서함` */
@@ -101,6 +106,8 @@ export interface ClubSettings {
   currentWeek: string;
   /** "이번 주" 계산 기준일. 없으면 오늘 날짜 */
   demoDate: DateString | null;
+  /** 시트 생성(createSheet)이 새 탭을 추가할 파일 ID (설정 `새시트파일`). 없으면 시트 생성 불가 (12/1 T7) */
+  newSheetFileId?: string;
 }
 
 /* ----------------------------- 배치표형(찬양) · 날짜목록형(아침묵상) 시트 */
@@ -184,6 +191,7 @@ export type AgentActionType =
   | "assign" // ④ 배치 변경 / 자동 배치
   | "notify" // ③ 알림 생성
   | "swap" // ④' 교환 요청·수락 (날짜목록형)
+  | "createSheet" // ⑧ 날짜목록형 시트 생성
   | "reserve" // ② 동방 예약
   | "findDoc" // ⑥ 문서 조회
   | "closeRound" // ⑤ 회차 마감
@@ -205,6 +213,18 @@ export interface AgentAction {
   suggestions?: string[];
   /** 문서 조회 결과 */
   docs?: ClubDoc[];
+  /** 시트 생성(type "createSheet"): 제안 때는 미리보기, 실행 뒤에는 url 까지 채워짐 (12/1 T7) */
+  newSheet?: NewSheet;
+}
+
+/** 시트 생성으로 만들 (또는 만든) 날짜목록형 시트 — 날짜마다 한 사람 */
+export interface NewSheet {
+  /** 연결된 시트에 추가될 한 줄 (kind 날짜목록, mode 당사자 교환, sheetId = 새시트파일, tab = 시트 이름) */
+  sheet: LinkedSheet;
+  /** 날짜 순서대로 (코드가 부원 순서대로 돌려 배치) */
+  items: { date: DateString; name: string }[];
+  /** 실행 뒤: 새 탭 주소 (…/edit#gid=탭). 제안 때·가짜 모드는 "" */
+  url: string;
 }
 
 /* ------------------------------------------------------------ API 요청 */

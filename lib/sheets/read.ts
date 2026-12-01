@@ -257,8 +257,9 @@ const DEFAULT_MODE: Record<SheetKind, ChangeMode> = {
 };
 
 /**
- * 탭 `연결된 시트`: 이름 | 종류 | 변경 방식 | 시트ID | 관련
+ * 탭 `연결된 시트`: 이름 | 종류 | 변경 방식 | 시트ID | 관련 | 탭
  * 종류가 목록에 없거나 관련(시트 짧은 이름)이 빈 줄은 건너뜀. 변경 방식이 비었거나 목록에 없으면 종류의 기본값.
+ * `탭`이 비었으면(또는 열이 없으면) tab 을 넣지 않는다 = 파일의 첫 탭.
  */
 export function parseLinkedSheets(rows: Rows): LinkedSheet[] {
   return tableRows(rows).flatMap((get) => {
@@ -267,7 +268,8 @@ export function parseLinkedSheets(rows: Rows): LinkedSheet[] {
     const category = cellText(get("관련"));
     if (!name || !kind || !category) return [];
     const mode = oneOf<ChangeMode>(CHANGE_MODES, cellText(get("변경 방식"))) ?? DEFAULT_MODE[kind];
-    return [{ name, kind, mode, sheetId: cellText(get("시트ID")) ?? "", category }];
+    const tab = cellText(get("탭"));
+    return [{ name, kind, mode, sheetId: cellText(get("시트ID")) ?? "", category, ...(tab ? { tab } : {}) }];
   });
 }
 
@@ -337,7 +339,7 @@ export function parseSwapRequests(rows: Rows): SwapRequest[] {
 }
 
 /**
- * 탭 `설정`: 키 | 값 (동아리이름, 시연기준일). 시트에 남은 다른 키(예전 요일 설정 등)는 읽지 않는다 (v0.4.1)
+ * 탭 `설정`: 키 | 값 (동아리이름, 시연기준일, 새시트파일). 시트에 남은 다른 키(예전 요일 설정 등)는 읽지 않는다 (v0.4.1)
  * v0.4에서 `현재주차` 키는 없어지고 currentWeek 는 동방 G1에서 채운다(readClubSnapshot).
  * 예전 시트에 `현재주차`가 남아 있으면 G1이 비었을 때만 쓰인다.
  */
@@ -351,6 +353,8 @@ export function parseSettings(rows: Rows): ClubSettings {
     clubName: cellText(values.get("동아리이름")) ?? "",
     currentWeek: cellText(values.get("현재주차")) ?? "",
     demoDate: cellDate(values.get("시연기준일")),
+    // 시트 생성이 새 탭을 추가할 파일. 비었으면 키를 넣지 않는다
+    ...(cellText(values.get("새시트파일")) ? { newSheetFileId: cellText(values.get("새시트파일"))! } : {}),
   };
 }
 
@@ -550,7 +554,7 @@ export function parseRoomWeek(sheet: LinkedSheet, rows: Rows): RoomWeek {
 /* ------------------------------------------------------------ 구글에서 읽기 */
 
 /** 탭 이름 → A1 범위 (작은따옴표 이스케이프) */
-function tabRange(tab: string): string {
+export function tabRange(tab: string): string {
   return `'${tab.replace(/'/g, "''")}'`;
 }
 
@@ -665,9 +669,14 @@ export async function readDutyBoard(sheet: LinkedSheet, baseYear: number): Promi
   return parseDutyBoard(sheet, applications, board, baseYear);
 }
 
-/** 날짜목록형 시트 하나 (첫 탭). baseYear = baseYearOf(settings) */
+/** 날짜목록·타임테이블을 읽을 범위: 연결된 시트에 `탭`이 있으면 그 탭, 없으면 첫 탭 */
+export function sheetTabRange(sheet: Pick<LinkedSheet, "tab">): string {
+  return sheet.tab ? `${tabRange(sheet.tab)}!${FIRST_TAB_RANGE}` : FIRST_TAB_RANGE;
+}
+
+/** 날짜목록형 시트 하나 (`탭` 또는 첫 탭). baseYear = baseYearOf(settings) */
 export async function readDateList(sheet: LinkedSheet, baseYear: number): Promise<DutyBoard> {
-  const [rows] = await readRanges(sheet.sheetId, [FIRST_TAB_RANGE]);
+  const [rows] = await readRanges(sheet.sheetId, [sheetTabRange(sheet)]);
   return parseDateList(sheet, rows, baseYear);
 }
 
@@ -676,9 +685,9 @@ export function readBoard(sheet: LinkedSheet, baseYear: number): Promise<DutyBoa
   return sheet.kind === "날짜목록" ? readDateList(sheet, baseYear) : readDutyBoard(sheet, baseYear);
 }
 
-/** 동방 타임테이블 (첫 탭, 주차 라벨은 G1) */
+/** 동방 타임테이블 (`탭` 또는 첫 탭, 주차 라벨은 G1) */
 export async function readRoomWeek(sheet: LinkedSheet): Promise<RoomWeek> {
-  const [rows] = await readRanges(sheet.sheetId, [FIRST_TAB_RANGE]);
+  const [rows] = await readRanges(sheet.sheetId, [sheetTabRange(sheet)]);
   return parseRoomWeek(sheet, rows);
 }
 

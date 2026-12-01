@@ -15,6 +15,8 @@ import { checkSwap, createSwapRequest, swapBoards } from "@/lib/agent/tools/swap
 import { formatNoticeDate } from "@/lib/agent/tools/notifications";
 import { josa } from "@/lib/agent/tools/korean";
 import { searchDocs } from "@/lib/agent/tools/docs";
+import { createSheetCard, planCreateSheet, SHEET_WEEKDAYS } from "@/lib/agent/tools/create-sheet";
+import { newSheetDocPart } from "@/lib/chat";
 import { mockSnapshot } from "@/lib/mock/snapshot";
 
 /**
@@ -25,6 +27,9 @@ const BOARD_CAT = mockSnapshot.boards.find((b) => b.sheet.kind === "배치표")?
 const ROOM_CAT = mockSnapshot.room?.sheet.category ?? "";
 const SWAP_CAT = mockSnapshot.boards.find((b) => b.sheet.mode === "당사자 교환")?.sheet.category ?? "";
 
+/** 시트 생성 빠른 명령 (진짜 모드 chat-panel.tsx 와 같은 문장) */
+export const CREATE_SHEET_COMMAND = "청소 당번표 만들어줘. 12월 월~목, 부원 전체 돌아가면서";
+
 /** 채팅 입력창 위 빠른 명령. 마지막은 교환 요청 (강바다 계정으로 — seed/README.md ④) */
 export const QUICK_COMMANDS: readonly string[] = [
   "이번 주 담당자 알려줘",
@@ -32,6 +37,7 @@ export const QUICK_COMMANDS: readonly string[] = [
   `목요일 3시 ${ROOM_CAT} 비어?`,
   ...(SWAP_CAT ? [`12/10 ${SWAP_CAT} 못 해. 12/14랑 바꾸고 싶어`] : []),
   ...(mockSnapshot.docs.some((d) => d.title === "입회원서") ? ["입회원서 어딨어?"] : []),
+  CREATE_SHEET_COMMAND,
 ];
 
 const TARGET = { date: "2026-12-08", role: "싱어", seq: 1 } as const;
@@ -154,6 +160,8 @@ export function mockReply(
 ): ChatPart[] {
   const q = input.replace(/\s+/g, "");
 
+  const sheet = replyCreateSheet(input, q, snapshot, actor);
+  if (sheet) return sheet;
   const swap = replySwap(q, snapshot, actor, pendingSwaps);
   if (swap) return swap;
   const docs = replyDocs(input, q, snapshot);
@@ -199,6 +207,47 @@ export function mockChooseAnother(): ChatPart[] {
 }
 
 /** "변경하고 알림 보내기"가 끝났을 때의 가짜 답 */
+/**
+ * 시트 생성 (createSheet 흉내): "○○ 만들어줘. N월 월~목, …" 에서 이름·달·요일을 뽑는다.
+ * 진짜 모드에서는 LLM 이 설정값을 뽑지만, 날짜·돌림 배치·거절은 같은 규칙 함수(planCreateSheet)가 한다.
+ * 짧은 이름은 시트 이름의 첫 낱말, 대상은 부원 전체. 달이나 요일이 없으면 되묻는다.
+ */
+function replyCreateSheet(input: string, q: string, snapshot: ClubSnapshot, actor: DemoSession): ChatPart[] | null {
+  if (!q.includes("만들")) return null;
+  const name = input.match(/^(.+?)\s*(?:을|를)?\s*만들/)?.[1]?.trim() ?? "";
+  const month = Number(input.match(/(\d{1,2})\s*월/)?.[1] ?? NaN);
+  const range = input.match(/([월화수목금토일])\s*~\s*([월화수목금토일])/);
+  if (!name || !Number.isFinite(month) || !range) {
+    return [text("어느 기간, 무슨 요일에 할지 알려 주세요. 예: \"12월 월~목, 부원 전체 돌아가면서\"")];
+  }
+  const from = SHEET_WEEKDAYS.indexOf(range[1] as (typeof SHEET_WEEKDAYS)[number]);
+  const to = SHEET_WEEKDAYS.indexOf(range[2] as (typeof SHEET_WEEKDAYS)[number]);
+  const year = Number(referenceDate(snapshot.settings.demoDate).slice(0, 4));
+  const mm = String(month).padStart(2, "0");
+  const last = new Date(year, month, 0).getDate();
+  const sheetInput = {
+    name,
+    category: name.split(/\s+/)[0],
+    startDate: `${year}-${mm}-01`,
+    endDate: `${year}-${mm}-${String(last).padStart(2, "0")}`,
+    weekdays: SHEET_WEEKDAYS.slice(from, to + 1),
+  };
+  const plan = planCreateSheet(snapshot, actor, sheetInput);
+  if (!plan.ok) return [text(plan.reason)];
+  const proposal: ActionProposal = { id: `mock-sheet-${Date.now()}`, ...createSheetCard(sheetInput, plan) };
+  return proposalParts(proposal, "첫 두 주를 미리 보여 드릴게요. 카드에서 확인해 주세요.");
+}
+
+/** 가짜 모드 시트 생성 결과 한 줄 + 새 시트 문서 줄 */
+export function mockSheetCreatedReply(action: AgentAction): ChatPart[] {
+  if (!action.ok || !action.newSheet) return [text(action.reason ?? "실행하지 못했어요.")];
+  const { name, category } = action.newSheet.sheet;
+  return [
+    text(`**${name}** 시트를 만들었어요. 시트 패널의 **${category}** 탭에서 볼 수 있어요.`),
+    newSheetDocPart(action.newSheet),
+  ];
+}
+
 export function mockAppliedReply(action: AgentAction): ChatPart[] {
   const names = [...new Set(action.notifications.map((n) => n.to))];
   return [

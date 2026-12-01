@@ -5,6 +5,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import {
   findPendingProposal,
+  newSheetDocPart,
   type ActionProposal,
   type ChatMessage,
   type ChatPart,
@@ -33,9 +34,11 @@ const PROPOSAL_TOOLS = new Set([
   "tool-prepareAssignmentNotice",
   "tool-requestApplications",
   "tool-requestSwap",
+  "tool-createSheet",
 ]);
 
 const RETRY_TEXT = "잠시 뒤 다시 시도해 주세요.";
+
 /** 서버 maxDuration(30초)보다 조금 길게 — 그래도 답이 없으면 끊고 안내 */
 const CHAT_TIMEOUT_MS = 40_000;
 const CONFIRM_TIMEOUT_MS = 35_000;
@@ -96,13 +99,14 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
   const [confirming, setConfirming] = useState(false);
 
   const uiMessagesRef = useRef<UIMessage[]>([]);
-  const addReply = useCallback((text: string) => {
+  /** extra = 답 글자 아래에 붙일 것 (시트 생성 뒤 새 시트 문서 줄) */
+  const addReply = useCallback((text: string, extra: ChatPart[] = []) => {
     const last = uiMessagesRef.current.at(-1);
     setLocalReplies((prev) => [
       ...prev,
       {
         anchor: last?.id ?? null,
-        message: { id: crypto.randomUUID(), role: "assistant", parts: [{ type: "text", text }] },
+        message: { id: crypto.randomUUID(), role: "assistant", parts: [{ type: "text", text }, ...extra] },
       },
     ]);
   }, []);
@@ -228,7 +232,7 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
 
         if (request) setRequestIds((prev) => ({ ...prev, [proposalId]: request.id }));
         setProposalState(proposalId, "applied");
-        addReply(reply || "완료했어요.");
+        addReply(reply || "완료했어요.", action.newSheet ? [newSheetDocPart(action.newSheet)] : []);
         onAppliedRef.current?.(action);
       } catch (error) {
         console.error("[아리랑 확인]", error);

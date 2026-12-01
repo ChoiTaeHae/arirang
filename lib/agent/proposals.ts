@@ -10,9 +10,11 @@
  *  - notify : 배치 알림 → sendNotifications
  *  - apply  : 신청 받기 알림 → sendNotifications
  *  - swap   : 날짜목록 교환 요청 → 교환요청 탭 '대기' 줄 + 상대에게 알림 (칸은 상대가 수락할 때 /api/swaps/[id] 에서)
+ *  - sheet  : 날짜목록형 시트 생성 → 새시트파일에 탭 추가 + 연결된 시트에 한 줄 (lib/sheets/create.ts)
  */
 import type { ActionProposal } from "@/lib/chat";
-import type { AgentAction, Category, ClubSnapshot, DateString, DemoSession, SwapRequest } from "@/lib/types";
+import type { AgentAction, Category, ClubSnapshot, DateString, DemoSession, NewSheet, SwapRequest } from "@/lib/types";
+import { createSheetCard, planCreateSheet, type CreateSheetInput } from "./tools/create-sheet";
 import { checkSwap, createSwapRequest, findSwapBoard } from "./tools/swap";
 import { formatNoticeDate } from "./tools/notifications";
 import { formatMonthDay } from "@/lib/date";
@@ -34,7 +36,8 @@ export type ProposalPlan =
   | { k: "assign"; c: Category; d: DateString; r: string; s: number | null; f: string }
   | { k: "notify"; d: DateString; c?: Category }
   | { k: "apply"; c: Category; d?: DateString; dl?: string }
-  | { k: "swap"; c: Category; fd: DateString; td: DateString };
+  | { k: "swap"; c: Category; fd: DateString; td: DateString }
+  | { k: "sheet"; nm: string; c: Category; s: DateString; e: DateString; w: string[]; m?: string[] };
 
 /** 계획을 id 로 (base64url JSON). 같은 제안이 여러 번 나와도 카드마다 다르게 끝에 난수 */
 export function encodeProposalId(plan: ProposalPlan): string {
@@ -192,6 +195,32 @@ export function proposeSwap(
   };
 }
 
+/**
+ * 날짜목록형 시트 생성 카드 — 날짜·첫 배치는 코드가 계산(create-sheet.ts), 확인하면 새 탭 + 연결된 시트 한 줄.
+ * action.newSheet = 미리보기(시트 정보 + 날짜·이름 전부), changedCells·notifications 없음.
+ */
+export function proposeCreateSheet(
+  snapshot: ClubSnapshot,
+  actor: DemoSession,
+  input: CreateSheetInput,
+): ProposalResult {
+  const plan = planCreateSheet(snapshot, actor, input);
+  if (!plan.ok) return plan;
+  const { newSheet, members, weekdays, allMembers } = plan;
+  return {
+    id: encodeProposalId({
+      k: "sheet",
+      nm: newSheet.sheet.name, // "n" 은 encodeProposalId 의 난수 자리라 쓰지 않음
+      c: newSheet.sheet.category,
+      s: input.startDate,
+      e: input.endDate,
+      w: weekdays,
+      ...(allMembers ? {} : { m: members }),
+    }),
+    ...createSheetCard(input, plan),
+  };
+}
+
 /** 같은 시트가 교환 시트인지 (도구 입력 검사용) */
 export function isSwapSheet(snapshot: ClubSnapshot, category: Category): boolean {
   return findSwapBoard(snapshot, category) !== null;
@@ -212,6 +241,8 @@ export type Resolved =
       writesCells: boolean;
       /** 교환 요청이면 교환요청 탭에 추가할 줄 */
       swapRequest?: SwapRequest;
+      /** 시트 생성이면 만들 시트 (새시트파일에 탭 추가 + 연결된 시트 한 줄) */
+      newSheet?: NewSheet;
     }
   | { error: string };
 
@@ -252,6 +283,24 @@ export function resolveProposal(
     };
   }
 
+  if (plan.k === "sheet") {
+    const p = proposeCreateSheet(snapshot, actor, {
+      name: plan.nm,
+      category: plan.c,
+      startDate: plan.s,
+      endDate: plan.e,
+      weekdays: plan.w,
+      members: plan.m,
+    });
+    if ("ok" in p) {
+      return {
+        action: { type: "createSheet", ok: false, summary: `${plan.nm} 시트 만들기`, reason: p.reason, changedCells: [], notifications: [] },
+        writesCells: false,
+      };
+    }
+    return { action: p.action, writesCells: false, newSheet: p.action.newSheet };
+  }
+
   if (plan.k === "assign") {
     if (!input.choice) return { error: "바꿀 사람을 골라 주세요." };
     const action = assignDuty(snapshot, actor, {
@@ -280,6 +329,10 @@ export function resolveProposal(
 export function appliedReply(action: AgentAction): string {
   if (!action.ok) return action.reason ?? "실행하지 못했어요.";
   const names = [...new Set(action.notifications.map((n) => n.to))];
+  if (action.type === "createSheet" && action.newSheet) {
+    const { name, category } = action.newSheet.sheet;
+    return `**${name}** 시트를 만들었어요. 시트 패널의 **${category}** 탭에서 볼 수 있어요.`;
+  }
   if (action.type === "swap" && action.changedCells.length === 0) {
     return `${joinAnd(names)}에게 교환 요청을 보냈어요. 수락하면 날짜가 바뀌고 알려 드릴게요.`;
   }
