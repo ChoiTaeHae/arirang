@@ -39,6 +39,20 @@ const PROPOSAL_TOOLS = new Set([
 
 const RETRY_TEXT = "잠시 뒤 다시 시도해 주세요.";
 
+/**
+ * 채팅 요청 실패 → 아리랑 답 글자. 서버가 { error } 를 주면(시트 읽기 실패 등) 그 문장을, 아니면 RETRY_TEXT.
+ * 처리한 오류라 console.warn 으로만 남긴다 (console.error 는 개발 모드에서 Next 오류 표시를 띄움).
+ */
+function chatErrorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  try {
+    const body = JSON.parse(message) as { error?: unknown };
+    if (typeof body.error === "string" && body.error) return body.error;
+  } catch {
+    // JSON 이 아니면 기본 문구
+  }
+  return RETRY_TEXT;
+}
 /** 서버 maxDuration(30초)보다 조금 길게 — 그래도 답이 없으면 끊고 안내 */
 const CHAT_TIMEOUT_MS = 40_000;
 const CONFIRM_TIMEOUT_MS = 35_000;
@@ -99,6 +113,12 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
   const [confirming, setConfirming] = useState(false);
 
   const uiMessagesRef = useRef<UIMessage[]>([]);
+  /** 지금 답(마지막 아리랑 메시지)에 확인 카드가 이미 나왔는지 */
+  const cardShownInLastReply = useCallback(() => {
+    const last = uiMessagesRef.current.at(-1);
+    if (!last || last.role !== "assistant") return false;
+    return toChatMessage(last, {}, {})?.parts.some((p) => p.type === "action") ?? false;
+  }, []);
   /** extra = 답 글자 아래에 붙일 것 (시트 생성 뒤 새 시트 문서 줄) */
   const addReply = useCallback((text: string, extra: ChatPart[] = []) => {
     const last = uiMessagesRef.current.at(-1);
@@ -123,8 +143,13 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
     messages: saved?.uiMessages ?? [],
     transport,
     onError: (error) => {
-      console.error("[아리랑 채팅]", error);
-      addReply(RETRY_TEXT);
+      // 확인 카드가 이미 나온 뒤(LLM 의 마무리 문장 단계)에 실패했으면 카드만 남기고 안내는 붙이지 않는다
+      if (cardShownInLastReply()) {
+        console.warn("[아리랑 채팅] 카드가 나온 뒤 마무리 문장에서 실패 (안내 생략)", error);
+        return;
+      }
+      console.warn("[아리랑 채팅]", error);
+      addReply(chatErrorText(error));
     },
   });
   useEffect(() => {
@@ -143,10 +168,15 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
     if (!waiting) return;
     const id = window.setTimeout(() => {
       stop();
+      // 카드는 이미 나왔고 마무리 문장만 늦는 경우: 카드만 남긴다
+      if (cardShownInLastReply()) {
+        console.warn("[아리랑 채팅] 카드가 나온 뒤 마무리 문장이 시간 안에 오지 않음 (안내 생략)");
+        return;
+      }
       addReply(RETRY_TEXT);
     }, CHAT_TIMEOUT_MS);
     return () => window.clearTimeout(id);
-  }, [waiting, stop, addReply]);
+  }, [waiting, stop, addReply, cardShownInLastReply]);
 
   const greeting = greetingMessage(snapshot);
   const messages = useMemo(() => {
@@ -235,7 +265,7 @@ export function useLiveAgentChat({ snapshot, actor, onActionApplied }: UseAgentC
         addReply(reply || "완료했어요.", action.newSheet ? [newSheetDocPart(action.newSheet)] : []);
         onAppliedRef.current?.(action);
       } catch (error) {
-        console.error("[아리랑 확인]", error);
+        console.warn("[아리랑 확인]", error);
         setProposalState(proposalId, "pending");
         addReply(RETRY_TEXT);
       } finally {

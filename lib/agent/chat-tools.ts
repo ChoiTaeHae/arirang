@@ -6,6 +6,8 @@
  * - 계산은 모두 lib/agent/tools 의 규칙 기반 함수. 도구 안에서 시트 이름을 if 로 비교하지 않는다.
  * - 제안 도구의 결과는 ActionProposal(lib/chat.ts) 모양 → 화면이 확인 카드로 그린다.
  *   실패하면 { ok: false, reason, suggestions? }.
+ * - 도구가 예외를 던져도 /api/chat 이 500 으로 끝나지 않게, 예외는 { ok: false, reason } 결과로 LLM 에 돌려준다
+ *   (guardTools). LLM 은 그 사유를 글로 답한다.
  */
 import { tool } from "ai";
 import { z } from "zod";
@@ -37,7 +39,7 @@ export function createChatTools(snapshot: ClubSnapshot, actor: DemoSession, pend
     suggestions: sheetNames,
   });
 
-  return {
+  return guardTools({
     getDuties: tool({
       description: "배치표·날짜목록 시트에서 누가 무엇을 맡았는지 조회한다. 날짜·사람·시트로 거를 수 있다.",
       inputSchema: z.object({
@@ -152,5 +154,24 @@ export function createChatTools(snapshot: ClubSnapshot, actor: DemoSession, pend
         return proposeCreateSheet(snapshot, actor, input);
       },
     }),
-  };
+  });
+}
+
+/** 도구 예외 → 실패 결과. 이 도구들은 시트를 쓰지 않으므로 그대로 실패로 돌려도 안전하다 */
+const TOOL_ERROR_REASON = "이 요청을 처리하는 중에 문제가 생겼어요. 다른 말로 다시 부탁하거나 잠시 뒤 다시 시도해 주세요.";
+
+function guardTools<T extends Record<string, { execute?: unknown }>>(tools: T): T {
+  for (const [name, t] of Object.entries(tools)) {
+    const run = t.execute;
+    if (typeof run !== "function") continue;
+    t.execute = async (...args: unknown[]) => {
+      try {
+        return await run(...args);
+      } catch (error) {
+        console.error(`[아리랑 도구 ${name}]`, error);
+        return { ok: false as const, reason: TOOL_ERROR_REASON };
+      }
+    };
+  }
+  return tools;
 }

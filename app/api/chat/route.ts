@@ -72,6 +72,11 @@ export async function POST(req: Request) {
     tools: createChatTools(snapshot, actor, pending),
     stopWhen: isStepCount(5),
     maxRetries: 0, // 재시도·예비 모델은 lib/llm.ts 가 처리
+    // 답 도중 실패(예: 도구 결과 뒤 마무리 문장 단계)를 서버 로그에 남긴다. 화면은 카드가 이미 나왔으면 안내를 붙이지 않음
+    onError: ({ error }) => {
+      const e = error as { name?: string; statusCode?: number; message?: string };
+      console.error("[POST /api/chat] 답 생성 중 실패", e?.name, e?.statusCode ?? "", e?.message?.slice(0, 200));
+    },
   });
 
   return createUIMessageStreamResponse({
