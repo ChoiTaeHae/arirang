@@ -8,6 +8,7 @@ import { CREATE_SHEET_COMMAND, QUICK_COMMANDS as MOCK_QUICK_COMMANDS } from "@/l
 import { USE_MOCK } from "@/lib/snapshot";
 import { AgentActionCard } from "./agent-action-card";
 import { DocList } from "./doc-row";
+import { LoginNoticeItem, useLoginNotices } from "./login-notice";
 import { RichText } from "./rich-text";
 import { useAgentChat } from "./use-agent-chat";
 import { cn } from "@/lib/utils";
@@ -32,18 +33,23 @@ interface ChatPanelProps {
   /** 로그인한 계정 — 아리랑 요청에 같이 보냄 */
   actor: DemoSession;
   onActionApplied: (action: AgentAction) => void;
+  /** 로그인 알림 안내의 "알림함 열기" */
+  onOpenInbox: () => void;
 }
 
 /**
  * 동아리 메인 왼쪽 아리랑 채팅 — 메시지 목록(스크롤) + 빠른 명령 + 입력창.
  * 대화 상태와 보내기는 useAgentChat 하나에서만 다룬다.
  */
-export function ChatPanel({ snapshot, actor, onActionApplied }: ChatPanelProps) {
+export function ChatPanel({ snapshot, actor, onActionApplied, onOpenInbox }: ChatPanelProps) {
   const { messages, status, sendMessage, confirmAction, chooseAnother, cancelAction } = useAgentChat({
     snapshot,
     actor,
     onActionApplied,
   });
+  // 로그인·계정 전환 때 읽지 않은 알림 안내 (대화 맨 위, LLM 없이)
+  const myName = snapshot.members.find((m) => m.id === actor.memberId)?.name ?? actor.name;
+  const notices = useLoginNotices(snapshot, actor.memberId, myName);
   const [draft, setDraft] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const busy = status !== "ready";
@@ -69,8 +75,11 @@ export function ChatPanel({ snapshot, actor, onActionApplied }: ChatPanelProps) 
         role="log"
         aria-label="대화 내용"
         aria-live="polite"
-        className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-6"
+        className="relative min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-6"
       >
+        {notices.map((n) => (
+          <LoginNoticeItem key={n.id} notice={n} onOpenInbox={onOpenInbox} />
+        ))}
         {messages.map((m) => (
           <MessageItem
             key={m.id}
@@ -118,14 +127,14 @@ export function ChatPanel({ snapshot, actor, onActionApplied }: ChatPanelProps) 
             autoComplete="off"
             className="h-[38px] min-w-0 flex-1 bg-transparent px-2.5 text-[15px] text-ink outline-none placeholder:text-ink-muted focus-visible:outline-none"
           />
-          {/* 전송은 일반 주요 버튼 (비취는 에이전트 실행 전용). 비활성은 투명도 대신 배경 없는 muted 글자 */}
+          {/* 전송 = 아리랑에게 맡기는 버튼이라 비취 (DESIGN.md 2장). 비어 있으면 투명도 대신 배경 없는 muted 글자 */}
           <button
             type="submit"
             disabled={!canSend}
             className={cn(
               "h-[38px] shrink-0 rounded-md px-4 text-sm font-[650] whitespace-nowrap",
               canSend
-                ? "bg-fill-primary text-on-primary shadow-press hover:bg-fill-primary-hover"
+                ? "bg-jade-600 text-white shadow-press hover:bg-jade-800"
                 : "pointer-events-none text-ink-muted",
             )}
           >

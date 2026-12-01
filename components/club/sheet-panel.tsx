@@ -3,7 +3,7 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import type { Category, ChangedCell, ClubSnapshot, DutyBoard, Member, RoomWeek } from "@/lib/types";
 import { isDutyCell } from "@/lib/changed-cells";
-import { isRoomCategory, linkedSheetsOf } from "@/lib/linked-sheets";
+import { isRoomCategory, linkedSheetsOf, sheetTone } from "@/lib/linked-sheets";
 import {
   formatMonthDay,
   formatShortDate,
@@ -21,6 +21,7 @@ import {
   type DutyTableRow,
 } from "./duty-table";
 import { DateList, type DateListItem } from "./date-list";
+import { SCROLL_PANEL_ATTR, scrollWithinPanel } from "./scroll-panel";
 
 /**
  * 패널 탭 = 연결된 시트 순서 (boards 다음 room). 탭 이름은 시트 짧은 이름(`관련`).
@@ -59,9 +60,24 @@ export function SheetPanel({
   highlight = null,
 }: SheetPanelProps) {
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const tabListRef = useRef<HTMLDivElement>(null);
   const tabPanelRef = useRef<HTMLDivElement>(null);
   const today = referenceDate(snapshot.settings.demoDate);
+  // 렌더마다 스냅샷에서 다시 계산 → 시트를 새로 만들거나 연결을 바꾸면 다음 스냅샷에서 탭이 바로 바뀜
   const tabs = panelTabs(snapshot);
+  const activeIndex = activeTab === null ? -1 : tabs.indexOf(activeTab);
+
+  // 탭이 넘쳐 가로로 스크롤될 때, 선택된 탭이 보이게 탭 줄만 가로로 옮긴다 (scrollIntoView 는 바깥까지 움직임)
+  useEffect(() => {
+    const list = tabListRef.current;
+    const tab = activeIndex < 0 ? null : tabRefs.current[activeIndex];
+    if (!list || !tab || list.scrollWidth <= list.clientWidth) return;
+    const PAD = 32; // px-8
+    const left = tab.offsetLeft - PAD;
+    const right = tab.offsetLeft + tab.offsetWidth + PAD;
+    if (left < list.scrollLeft) list.scrollTo({ left });
+    else if (right > list.scrollLeft + list.clientWidth) list.scrollTo({ left: right - list.clientWidth });
+  }, [activeIndex, tabs.length]);
 
   // 새 강조가 시작되면 (부모가 탭을 바꾼 뒤) 바뀐 칸이 보이게 스크롤
   const highlightId = highlight?.id;
@@ -70,7 +86,8 @@ export function SheetPanel({
     const el = tabPanelRef.current?.querySelector("[data-changed]");
     if (!el) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reduce ? "auto" : "smooth" });
+    // scrollIntoView 대신 시트 패널 상자만 (바깥 화면이 밀려 올라가지 않게)
+    scrollWithinPanel(el, { block: "nearest", margin: 24, smooth: !reduce });
   }, [highlightId]);
 
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -86,14 +103,21 @@ export function SheetPanel({
 
   return (
     <section aria-label="연결된 시트" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {/*
+        탭이 넘치면 한 줄 가로 스크롤(스크롤바 숨김). 아래 선은 border 대신 안쪽 그림자로 그려서
+        스크롤 상자 안에서도 선택 탭 밑줄(border-b-2)이 그 선 위에 겹친다.
+      */}
       <div
+        ref={tabListRef}
         role="tablist"
         aria-label="시트 종류"
         onKeyDown={handleKeyDown}
-        className="flex shrink-0 gap-6 border-b border-line px-8"
+        className="relative flex shrink-0 flex-nowrap gap-6 overflow-x-auto overflow-y-hidden px-8 shadow-[inset_0_-1px_0_var(--color-line)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((tab, i) => {
           const selected = tab === activeTab;
+          // 선택된 탭 = 그 시트 순서 색 글자 + 2px 밑줄 (DESIGN.md 2장). 바탕은 칠하지 않음
+          const tone = sheetTone(snapshot, tab);
           return (
             <button
               key={tab}
@@ -108,9 +132,9 @@ export function SheetPanel({
               tabIndex={selected ? 0 : -1}
               onClick={() => onTabChange(tab)}
               className={cn(
-                "-mb-px border-b-2 py-3 text-[15px] whitespace-nowrap",
+                "shrink-0 border-b-2 py-3 text-[15px] whitespace-nowrap",
                 selected
-                  ? "border-ink font-[650] text-ink"
+                  ? cn("font-[650]", tone.text, tone.underline)
                   : "border-transparent font-[450] text-ink-secondary hover:text-ink",
               )}
             >
@@ -124,8 +148,9 @@ export function SheetPanel({
         ref={tabPanelRef}
         role="tabpanel"
         id="sheet-tabpanel"
-        aria-labelledby={activeTab === null ? undefined : `sheet-tab-${tabs.indexOf(activeTab)}`}
-        className="min-h-0 flex-1 overflow-y-auto px-8 py-6"
+        {...{ [SCROLL_PANEL_ATTR]: "" }}
+        aria-labelledby={activeIndex < 0 ? undefined : `sheet-tab-${activeIndex}`}
+        className="relative min-h-0 flex-1 overflow-y-auto px-8 py-6"
       >
         {activeTab === null ? (
           <EmptyNote>아직 연결된 시트가 없어요.</EmptyNote>
