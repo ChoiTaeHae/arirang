@@ -89,11 +89,20 @@
 ### 12/2(수) — 시트 생성, 저녁 기능 동결
 
 **태해**
-- [ ] **T7. 시트 생성** (3.6, 날짜목록형): 먼저 30분 시험 — 서비스 계정으로 **새 파일** 대신 codev 소유 파일에 **새 탭 추가**가 되는지. 생성 후 `연결된 시트`에 한 줄 추가.
 - [ ] **T8. 동방 예약** (`checkRoom`/`reserveRoom`) — 시간 남을 때만
 
 **시호**
-- [ ] **S7. 시트 생성 확인 카드**(기존 카드 재사용) + 새 탭이 패널에 생기는지 확인
+- [x] **T7. 시트 생성** (3.6, 날짜목록형) **(12/1 시호가 맡음)**: 서비스 계정으로 **새 파일** 대신 codev 소유 파일(`새시트파일`)에 **새 탭 추가**. 생성 후 `연결된 시트`에 한 줄 추가.
+  - 결과 (12/1): `createSheet` 도구·확인 실행·되돌리기·reset-demo 정리. `check:tools` 30개. 구현 메모는 3.6. **남은 것: 진짜 시트에 실제로 만드는 확인(같이).**
+- [x] **S7. 시트 생성 확인 카드**(기존 카드 재사용) + 새 탭이 패널에 생기는지 확인
+  - 결과 (12/1): 카드(요약 줄·질문·맥락·첫 두 주 미리보기·"+ N일 더"·"시트 만들기"), 성공하면 바로 다시 읽고 새 탭으로 전환 + 답 아래 새 시트 DocRow. 진짜 모드 빠른 명령 추가. 가짜 모드는 `lib/mock/sheets.ts`(sessionStorage).
+- [x] **S7-2. 화면 다듬기 (12/1 시호)**
+  - 버그: 시트를 쓴 뒤 새로고침해야 바뀐 내용(새 탭)이 보이던 것 → `/api/sheets` 3초 캐시를 `lib/sheets/snapshot-cache.ts`(globalThis)로 옮기고, `/api/chat/confirm`·`/api/swaps/[id]` 끝(`finally`)과 교환 요청 만료 처리(`swap-store.ts`)에서 `invalidateSnapshot()`.
+  - 버그: 아침묵상 탭을 열면 화면 전체가 위로 밀리던 것 → `scrollIntoView` 대신 시트 패널 상자만 `scrollTo`(`components/club/scroll-panel.ts`, 이번 주로·바뀐 칸으로 둘 다), 바깥 틀 `overflow-clip`.
+  - 버그 (12/1 저녁): 진짜 모드 채팅이 "잠시 뒤 다시 시도해 주세요" → 원인은 **구글 시트 읽기 한도(서비스 계정당 분당 60회) 429**. 스냅샷 1번 = 시스템 1 + 연결된 시트 수(청소·기도가 생겨 6회)였고, 5초 polling 만으로 분당 72회.
+    고침: 같은 파일의 시트는 batchGet 한 번(`readClubSnapshot`, 지금 5회) / 스냅샷 캐시 9초(`snapshot-cache.ts`, 화면 polling 은 5초 그대로, 남이 직접 고친 내용은 최대 ~10초 늦게) / `/api/chat` 도 같은 캐시를 쓰고 교환요청 탭은 만료 처리할 것이 있을 때만 다시 읽음 / `readSystem` 은 429 에 다시 읽지 않음(탭이 없을 때만) / 도구 예외는 `{ ok:false, reason }`으로 LLM 에 (`guardTools`) / 못 하는 일(시트 복사·배치표형 생성·동방 예약 …)은 프롬프트 6-3 대로 글로 답함 / 화면은 처리한 오류를 `console.warn`(Next 오류 표시 안 뜸)으로, 서버가 준 `{ error }` 문장을 답으로.
+  - 버그: 채팅이 길거나 아침묵상 탭에서 브라우저 자체 스크롤이 생겨 화면이 올라가던 것 → 스크롤 상자 안 `sr-only`(absolute)가 페이지 기준으로 잡혀 문서 높이를 늘렸음. 바깥 틀 `relative h-dvh overflow-hidden` + 스크롤 상자마다 `relative` + `min-h-0`/`min-w-0`. 브라우저 탭 제목은 `page.tsx` `generateMetadata`로(화면 코드만으로는 "아리랑"으로 되돌아감). `cacheComponents`라 미리 그리기(prerender) 중에 시트를 읽으면 "Blocking Route" 오류 → `generateMetadata`에서 `await connection()` + 페이지에 빈 `RequestTimeMarker`(Suspense).
+  - 로그인 알림 안내(채팅 맨 위, LLM 없음, `login-notice.tsx`), 알림함 빨간 숫자, 채팅 전송 비취, 시트 색(사이드바 막대·선택 탭 글자·밑줄), 브라우저 탭 아이콘·제목, 동기화 끊김 표시("연결이 끊겼어요 · N초 전 데이터", 빨간 띠는 없앰), 첫 로딩 틀, 사이드바 시트 줄 → 그 탭 열기, 탭 넘치면 가로 스크롤. 규칙은 DESIGN.md 2·5·6장.
 - [ ] **S8. 시연 영상** 촬영 시작 (기능 동결 직후)
 
 ### 12/3(목)
@@ -177,6 +186,19 @@ B(권한결): 알림함에서 [수락] / [거절]  → POST /api/swaps/{id} { ac
  → 화면 패널에 새 탭 (교환 요청도 그대로 동작)
 ```
 - LLM은 설정값만 뽑음(이름, 기간, 요일, 대상). 표 모양과 첫 배치는 코드가 만듦(부원 순서대로 돌림).
+- **구현 메모 (12/1 시호, T7·S7)**
+  - 준비: 시스템 시트 `설정`에 `새시트파일`(생성 시트가 탭으로 들어갈 파일 ID), `연결된 시트`에 `탭` 열(빈칸 = 첫 탭). 진짜 시트에는 `scripts/setup-create-sheet.ts`로 반영함.
+    타입: `ClubSettings.newSheetFileId?`, `LinkedSheet.tab?`. `read.ts`(날짜목록·타임테이블), `write.ts`(`writeDutyCell`·`writeRoomCells`의 `tab` 인자), `executeAction`(교환 수락 포함)이 탭이 있으면 그 탭을 씀.
+  - 채팅 도구 `createSheet`(제안만): 입력 `name`(시트 이름 = 탭 이름), `category`(짧은 이름), `startDate`·`endDate`, `weekdays`(월~일), `members?`(없으면 부원 전체).
+    규칙 함수 `lib/agent/tools/create-sheet.ts` `planCreateSheet`: 날짜 = 기간 중 고른 요일, 배치 = 대상을 순서대로 돌림.
+    거절: 대표·임원 아님 / 이름·짧은 이름이 연결된 시트와 겹침 / 날짜 0일 또는 62일 초과 / 없는 부원 / 시작일이 시연기준일 연도가 아님(시트에 연도를 안 적으므로) / `새시트파일` 없음.
+  - 카드: `ActionProposal`, `action.type = "createSheet"`, `action.newSheet: NewSheet`(`sheet` = 추가될 연결된 시트 줄, `items` = 날짜·이름 전부, `url` = "").
+  - 확인: `POST /api/chat/confirm { proposalId, actor }` → 시트를 다시 읽어 같은 규칙으로 다시 계산 → `lib/sheets/create.ts`:
+    addSheet(탭 이름 = 시트 이름) → 값(RAW, A "12월 청소 당번표" · B "1 화" · C 이름) → 서식(주마다 위 테두리, 열 너비) → `연결된 시트`에 한 줄(머리글 순서대로).
+    중간에 실패하면 만든 탭을 지움. 응답 `{ action, reply }`, 성공이면 `action.newSheet.url` = `…/edit#gid=새 탭`.
+  - 화면: 성공하면 스냅샷을 바로 다시 읽은 뒤 새 탭으로 전환, 답 아래 새 시트 DocRow. 만든 시트는 `당사자 교환`이라 교환 요청이 그대로 됨.
+    확인 라우트가 끝에서 `/api/sheets` 캐시를 비우므로 바로 다시 읽으면 새 탭이 들어 있음(**시트를 쓰는 라우트를 새로 만들면 끝에서 `invalidateSnapshot()`을 부를 것**).
+  - `npm run reset-demo`: `새시트파일`의 첫 탭 말고 다른 탭, `연결된 시트`의 처음 3줄 아래 줄을 지움.
 
 ## 4. 시연 시나리오 (완료 확인용)
 
