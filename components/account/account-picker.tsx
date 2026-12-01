@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import type { ClubSnapshot, Member } from "@/lib/types";
 import { getClubSnapshot } from "@/lib/snapshot";
@@ -43,6 +44,8 @@ export function AccountPicker({ clubId }: { clubId: string }) {
   return (
     <main className="flex flex-1 justify-center px-8 py-16">
       <div className="w-full max-w-[560px]">
+        {/* 서비스 로고 = 캐릭터 '아리' (DESIGN.md 5장). 테두리·그림자 덧대지 않기 */}
+        <Image src="/mascot/ari.png" alt="아리" width={72} height={72} priority className="mb-4 size-[72px]" />
         <p className="text-[13px] leading-[18px] text-ink-muted">
           {snapshot ? snapshot.settings.clubName : "아리랑"}
         </p>

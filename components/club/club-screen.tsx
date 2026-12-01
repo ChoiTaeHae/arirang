@@ -237,7 +237,7 @@ export function ClubScreen({ params }: { params: Promise<{ clubId: string }> }) 
         {/* 화면 전체는 고정, 스크롤은 채팅 메시지 목록과 시트 패널 내용(tabpanel)에서만 */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
           <section
-            aria-label="아리랑 채팅"
+            aria-label="아리 채팅"
             className="flex h-[50dvh] min-h-0 min-w-0 shrink-0 flex-col border-b border-line lg:h-auto lg:w-[440px] lg:border-r lg:border-b-0"
           >
             {/* 계정마다 새로 그려서 그 계정 대화만 보이게 (대화는 계정별 sessionStorage, chat-storage.ts) */}

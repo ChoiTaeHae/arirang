@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { Bell, ChevronsUpDown, FolderOpen, House, Search } from "lucide-react";
 import type { Category, ClubSnapshot, Member } from "@/lib/types";
@@ -33,7 +34,10 @@ export function Sidebar({ snapshot, me, view, onViewChange, openSheet, onOpenShe
             type="button"
             className="flex h-10 w-full items-center justify-between rounded-md px-2 text-[15px] font-[650] text-ink hover:bg-hover"
           >
-            <span className="truncate">{snapshot.settings.clubName}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <Image src="/mascot/ari-96.png" alt="" width={22} height={22} className="size-[22px] shrink-0" />
+              <span className="truncate">{snapshot.settings.clubName}</span>
+            </span>
             <ChevronsUpDown className="size-4 text-ink-muted" aria-hidden />
           </button>
 

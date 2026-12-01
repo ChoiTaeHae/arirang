@@ -5,6 +5,7 @@ import type { ClubSnapshot } from "@/lib/types";
 import { josa } from "@/lib/agent/tools/korean";
 import { formatShortDate } from "@/lib/date";
 import { loadChat, useSaveChat } from "./chat-storage";
+import { AriRow } from "./ari-row";
 import { RichText } from "./rich-text";
 
 /**
@@ -62,22 +63,32 @@ export function useLoginNotices(snapshot: ClubSnapshot, memberId: string, name: 
   return notices;
 }
 
-export function LoginNoticeItem({ notice, onOpenInbox }: { notice: LoginNotice; onOpenInbox: () => void }) {
+export function LoginNoticeItem({
+  notice,
+  showAvatar,
+  onOpenInbox,
+}: {
+  notice: LoginNotice;
+  showAvatar: boolean;
+  onOpenInbox: () => void;
+}) {
   return (
-    <div className="space-y-1">
-      <span className="sr-only">아리랑: </span>
-      <p className="text-[15px] leading-[23px] text-ink">
-        <RichText text={notice.title} />
-      </p>
-      <p className="text-[15px] leading-[23px] text-ink-secondary">{notice.latest}</p>
-      {/* 알림 안내 버튼 (DESIGN.md 6장): 채운 일반 버튼, 작은 크기 */}
-      <button
-        type="button"
-        onClick={onOpenInbox}
-        className="mt-2 h-8 rounded-md bg-fill-primary px-3 text-sm font-[650] whitespace-nowrap text-white shadow-press hover:bg-fill-primary-hover"
-      >
-        알림함 열기
-      </button>
-    </div>
+    <AriRow showAvatar={showAvatar}>
+      <div className="space-y-1">
+        <span className="sr-only">아리: </span>
+        <p className="text-[15px] leading-[23px] text-ink">
+          <RichText text={notice.title} />
+        </p>
+        <p className="text-[15px] leading-[23px] text-ink-secondary">{notice.latest}</p>
+        {/* 알림 안내 버튼 (DESIGN.md 6장): 채운 일반 버튼, 작은 크기 */}
+        <button
+          type="button"
+          onClick={onOpenInbox}
+          className="mt-2 h-8 rounded-md bg-fill-primary px-3 text-sm font-[650] whitespace-nowrap text-white shadow-press hover:bg-fill-primary-hover"
+        >
+          알림함 열기
+        </button>
+      </div>
+    </AriRow>
   );
 }

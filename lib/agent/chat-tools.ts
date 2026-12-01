@@ -122,7 +122,7 @@ export function createChatTools(snapshot: ClubSnapshot, actor: DemoSession, pend
 
     requestSwap: tool({
       description:
-        "당사자 교환 시트(날짜마다 한 사람)에서, 대화하는 사람 본인의 날짜(fromDate)를 다른 사람의 날짜(toDate)와 맞바꾸자는 요청 카드를 만든다. 상대 날짜는 사용자가 고른 것만 쓴다(아리랑이 정하지 않음). 상대가 수락해야 실제로 바뀐다. 상대 날짜를 모르면 먼저 getDuties 로 그 시트의 남은 날짜와 담당자를 보여 주고 고르게 한다.",
+        "당사자 교환 시트(날짜마다 한 사람)에서, 대화하는 사람 본인의 날짜(fromDate)를 다른 사람의 날짜(toDate)와 맞바꾸자는 요청 카드를 만든다. 상대 날짜는 사용자가 고른 것만 쓴다(아리가 정하지 않음). 상대가 수락해야 실제로 바뀐다. 상대 날짜를 모르면 먼저 getDuties 로 그 시트의 남은 날짜와 담당자를 보여 주고 고르게 한다.",
       inputSchema: z.object({
         sheet,
         fromDate: date.describe("본인이 못 하는 날짜 YYYY-MM-DD"),
