@@ -68,8 +68,9 @@
 - [x] **T5. `searchDocs` 도구**
   - 결과 (11/30): `lib/agent/tools/docs.ts` + 채팅 도구 `searchDocs`. 문서함의 제목·설명·분류로 찾고, 링크는 시트 값 그대로(LLM이 지어내지 않음). 못 찾으면 `{ ok: false, reason, suggestions: 문서 제목들 }`. `check:tools` 23개, 진짜 시트 + Gemini로 "입회원서 어딨어?" → 입회원서 링크 / "회비 안내 있어?" → 회비 납부 안내 / "졸업앨범" → 못 찾음 + 목록 확인.
   - S6 참고: part `tool-searchDocs`의 `output`이 `{ ok: true, docs: ClubDoc[] }`이면 링크 카드로 그릴 수 있음. 아리랑 답에도 url이 한 줄로 들어감(화면이 마크다운 링크를 안 그려서 `[제목](url)`은 쓰지 않게 함).
-- [ ] **T6. Vercel 배포 + LLM 예비 전환** (Gemini 503·시간초과 → 한 번 재시도 → `gemini-3.5-flash` → Groq). `LLM_PROVIDER=groq`로 한 번 시연 테스트.
-  - 진행 (11/30) — **예비 전환 코드 완료, 배포는 남음.** `lib/llm.ts`가 모델 여러 개를 하나처럼 묶어 순서대로 시도:
+- [x] **T6. Vercel 배포 + LLM 예비 전환** (Gemini 503·시간초과 → 한 번 재시도 → `gemini-3.5-flash` → Groq). `LLM_PROVIDER=groq`로 한 번 시연 테스트.
+  - 배포 (11/30): **https://arirang-mocha.vercel.app** (Vercel Hobby, 태해 GitHub 계정, `main` 머지마다 자동 배포). 환경변수는 `.env`와 같음(`NEXT_PUBLIC_USE_MOCK`은 넣지 않음). 배포 사이트에서 계정 목록·시트 패널·찬양 빠짐 후보 카드·입회원서 링크 확인, 콘솔 오류 없음.
+  - 진행 (11/30) — **예비 전환 코드 완료(PR #24).** `lib/llm.ts`가 모델 여러 개를 하나처럼 묶어 순서대로 시도:
     `gemini-3.5-flash-lite` → (429·5xx면 한 번 재시도, 첫 응답 10초 넘으면 바로 다음) → `LLM_FALLBACK_MODEL`(설정했을 때만) → Groq `openai/gpt-oss-120b`(키 있으면).
     - `gemini-3.5-flash`는 무료 등급에서 첫 응답이 64초 걸려(측정) 기본 체인에서 뺐음.
     - Groq 기본 모델 `llama-3.3-70b-versatile`은 Groq에서 없어짐 → `openai/gpt-oss-120b`(3개 비교 중 도구 호출·한국어·지어내지 않기 가장 정확).
@@ -89,7 +90,11 @@
 ### 12/2(수) — 시트 생성, 저녁 기능 동결
 
 **태해**
-- [ ] **T8. 동방 예약** (`checkRoom`/`reserveRoom`) — 시간 남을 때만
+- [x] **T8. 동방 예약** (`checkRoom`/`reserveRoom`) — 시간 남을 때만
+  - 결과 (12/1): `lib/agent/tools/room.ts`(규칙) + 채팅 도구 `checkRoom`(조회) · `reserveRoom`(확인 카드) + `/api/chat/confirm` 예약 종류(`k: "reserve"`, 확인 때 다시 계산 → `executeAction` → `writeRoomCells`).
+    - 규칙: 30분 칸이 **모두 비었을 때만** 칸마다 본인 이름. 이름·행사명이 하나라도 있으면 `{ ok:false, reason, suggestions: ["목 09:00~15:30", …] }`(같은 날 빈 시간, 같은 길이가 들어가는 곳 먼저). 30분 단위 아님·끝이 앞섬·09:00~20:30 밖·이번 주 지난 요일도 거절.
+    - `check:tools` 35개(동방 5개). 진짜 시트 + Gemini: "목요일 3시 동방 비어?" → 빈 시간 안내 / "3시~4시 예약" → 장하늘과 겹쳐 거절 + 빈 시간 제안 / "3시~3시 반 예약" → 카드 → 확인 → 시트 목 15:00 = 김가람 → 같은 카드 다시 확인은 거절 → **확인 뒤 칸 되돌림**.
+    - 화면(S3) 참고: 카드 part `tool-reserveRoom` → `ActionProposal`(`action.type = "reserve"`, `changedCells`에 `day`·`time`). 거절이면 `{ ok:false, reason, suggestions }`. 조회 `tool-checkRoom`은 `{ ok, label, day, requested?, busy, free }` — 글로 답하므로 그리지 않아도 됨.
 
 **시호**
 - [x] **T7. 시트 생성** (3.6, 날짜목록형) **(12/1 시호가 맡음)**: 서비스 계정으로 **새 파일** 대신 codev 소유 파일(`새시트파일`)에 **새 탭 추가**. 생성 후 `연결된 시트`에 한 줄 추가.
