@@ -30,11 +30,14 @@ npm install ai @ai-sdk/google @ai-sdk/groq googleapis zod
 - 각자 자기 키를 쓰면 한도가 따로라 개발 중 서로 한도를 소진하지 않음
 - 시연 날 Gemini가 막히면 `LLM_PROVIDER=groq`로 바꿔 즉시 전환 → **12/1에 한 번 전환 테스트 필수**
 
-## 4. Vercel 배포 (태해, 12/1까지)
-1. vercel.com에서 GitHub 저장소 Import
+## 4. Vercel 배포 (완료 — https://arirang-mocha.vercel.app)
+1. vercel.com에서 GitHub 저장소 Import (빌드 설정 기본값)
 2. Project Settings → Environment Variables에 `.env.local` 값 입력
-   - `GOOGLE_PRIVATE_KEY`는 줄바꿈(`\n`) 처리 확인
-3. `main`에 합칠 때마다 자동 배포 → 배포 URL을 팀 채팅에 고정
+   - `NEXT_PUBLIC_USE_MOCK`은 넣지 않음
+   - `GOOGLE_PRIVATE_KEY`는 줄바꿈(`\n`) 포함 그대로
+   - 값을 바꾼 뒤에는 Redeploy
+3. `main`에 합칠 때마다 자동 배포
+4. 시트 구조를 바꿀 때는 코드 합치기·배포 완료 → 시트 변경 순서 (옛 코드가 새 구조를 읽으면 화면이 깨짐)
 
 ## 5. 시연 대비 3중 백업
 - 배포 URL (기본) / 노트북 로컬 실행 `npm run dev` (예비) / 시연 영상 (공고상 장비·네트워크 문제 시 작동 확인 수단)
